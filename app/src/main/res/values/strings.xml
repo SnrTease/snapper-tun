@@ -3,8 +3,8 @@
     <string name="app_name">Snapper</string>
     <string name="vpn_notification_channel_name">Snapper VPN</string>
     <string name="vpn_notification_action_stop">Stop</string>
-    <string name="vpn_status_disconnected">Disconnected</string>
-    <string name="vpn_status_connecting">Connecting…</string>
-    <string name="vpn_status_connected">Connected (direct stub)</string>
-    <string name="vpn_status_error">Error: %1$s</string>
+    <string name="vpn_status_disconnected">Отключено</string>
+    <string name="vpn_status_connecting">Подключение…</string>
+    <string name="vpn_status_connected">Подключено (direct stub)</string>
+    <string name="vpn_status_error">Ошибка: %1$s</string>
 </resources>

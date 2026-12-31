@@ -4,12 +4,15 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -17,6 +20,7 @@ import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.CoreController
 import dev.snrtease.snapper.core.StubCoreController
 import dev.snrtease.snapper.core.TunnelStatus
+import dev.snrtease.snapper.ui.QuickSettingsTileService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +67,7 @@ class SplitTunnelVpnService : VpnService() {
         ensureNotificationChannel()
         statusObserverJob = serviceScope.launch {
             coreController.status.collectLatest { status ->
+                publishStatus(status)
                 if (isForeground.get() && !isStopping.get()) {
                     updateNotification(status)
                 }
@@ -116,6 +121,9 @@ class SplitTunnelVpnService : VpnService() {
         activeCommandJob?.cancel()
         activeCommandJob = null
         closeTunInterface()
+        if (VpnStateHolder.status.value !is TunnelStatus.Error) {
+            publishStatus(TunnelStatus.Disconnected)
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -155,7 +163,9 @@ class SplitTunnelVpnService : VpnService() {
                     }
                     if (commandSequence.get() == token) {
                         val message = error.message ?: error.javaClass.simpleName
-                        updateNotification(TunnelStatus.Error(message))
+                        val errorStatus = TunnelStatus.Error(message)
+                        publishStatus(errorStatus)
+                        updateNotification(errorStatus)
                         stopForegroundCompat()
                         stopSelf()
                     }
@@ -303,6 +313,16 @@ class SplitTunnelVpnService : VpnService() {
         manager.createNotificationChannel(channel)
     }
 
+    private fun publishStatus(status: TunnelStatus) {
+        VpnStateHolder.updateStatus(status)
+        runCatching {
+            TileService.requestListeningState(
+                this,
+                ComponentName(this, QuickSettingsTileService::class.java),
+            )
+        }
+    }
+
     private fun updateNotification(status: TunnelStatus) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(NOTIFICATION_ID, buildNotification(status))
@@ -354,5 +374,14 @@ class SplitTunnelVpnService : VpnService() {
         private const val DEFAULT_ROUTE_IPV4 = "0.0.0.0"
         private const val DEFAULT_ROUTE_PREFIX_IPV4 = 0
         private const val TUN_MTU = 1408
+
+        fun startIntent(context: Context): Intent =
+            Intent(context, SplitTunnelVpnService::class.java).apply { action = ACTION_START }
+
+        fun stopIntent(context: Context): Intent =
+            Intent(context, SplitTunnelVpnService::class.java).apply { action = ACTION_STOP }
+
+        fun reloadIntent(context: Context): Intent =
+            Intent(context, SplitTunnelVpnService::class.java).apply { action = ACTION_RELOAD }
     }
 }

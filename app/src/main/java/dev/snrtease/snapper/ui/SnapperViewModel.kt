@@ -1,0 +1,272 @@
+package dev.snrtease.snapper.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.VpnService
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.snrtease.snapper.config.DomainNormalizer
+import dev.snrtease.snapper.config.DomainNormalizer.NormalizationResult
+import dev.snrtease.snapper.config.DomainNormalizer.RejectionReason
+import dev.snrtease.snapper.config.Presets
+import dev.snrtease.snapper.config.RulePreset
+import dev.snrtease.snapper.core.TraceCheckResult
+import dev.snrtease.snapper.core.TraceChecker
+import dev.snrtease.snapper.core.TraceResult
+import dev.snrtease.snapper.core.TunnelStatus
+import dev.snrtease.snapper.data.AppCatalogProvider
+import dev.snrtease.snapper.data.AppEntry
+import dev.snrtease.snapper.data.RoutingRules
+import dev.snrtease.snapper.data.RuleRepository
+import dev.snrtease.snapper.vpn.SplitTunnelVpnService
+import dev.snrtease.snapper.vpn.VpnStateHolder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class SnapperScreen {
+    Home,
+    Apps,
+    Domains,
+}
+
+sealed interface TraceUiState {
+    data object Idle : TraceUiState
+    data object Checking : TraceUiState
+    data class Result(val trace: TraceResult) : TraceUiState
+    data class Error(val message: String) : TraceUiState
+}
+
+data class SnapperUiState(
+    val currentScreen: SnapperScreen = SnapperScreen.Home,
+    val tunnelStatus: TunnelStatus = TunnelStatus.Disconnected,
+    val rules: RoutingRules = RoutingRules(),
+    val appliedRules: RoutingRules? = null,
+    val traceState: TraceUiState = TraceUiState.Idle,
+    val apps: List<AppEntry> = emptyList(),
+    val isLoadingApps: Boolean = false,
+    val appSearchQuery: String = "",
+    val domainInput: String = "",
+    val domainError: String? = null,
+    val isBatteryOptimizationIgnored: Boolean = false,
+) {
+    val isTunnelActive: Boolean
+        get() = tunnelStatus == TunnelStatus.Connected || tunnelStatus == TunnelStatus.Connecting
+
+    val hasPendingChanges: Boolean
+        get() = isTunnelActive && appliedRules != null && rules != appliedRules
+
+    val presets: List<RulePreset>
+        get() = Presets.ALL
+
+    val sortedDomains: List<String>
+        get() = rules.customDomains.sorted()
+
+    val filteredApps: List<AppEntry>
+        get() {
+            val query = appSearchQuery.trim()
+            if (query.isEmpty()) return apps
+            return apps.filter { entry ->
+                entry.label.contains(query, ignoreCase = true) ||
+                    entry.packageName.contains(query, ignoreCase = true)
+            }
+        }
+}
+
+class SnapperViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+
+    private val ruleRepository = RuleRepository.create(application)
+    private val appCatalogProvider = AppCatalogProvider(application)
+    private val traceChecker = TraceChecker()
+
+    private val _uiState = MutableStateFlow(
+        SnapperUiState(
+            isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations(),
+        ),
+    )
+    val uiState: StateFlow<SnapperUiState> = _uiState.asStateFlow()
+
+    private var appsLoaded = false
+    private var traceJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            ruleRepository.rules.collect { rules ->
+                _uiState.update { state ->
+                    state.copy(rules = rules)
+                }
+            }
+        }
+        viewModelScope.launch {
+            VpnStateHolder.status.collect { status ->
+                _uiState.update { state ->
+                    val nextApplied = when (status) {
+                        TunnelStatus.Connecting, TunnelStatus.Connected -> state.appliedRules ?: state.rules
+                        TunnelStatus.Disconnected, is TunnelStatus.Error -> null
+                    }
+                    val nextTrace = if (status == TunnelStatus.Disconnected) {
+                        TraceUiState.Idle
+                    } else {
+                        state.traceState
+                    }
+                    state.copy(
+                        tunnelStatus = status,
+                        appliedRules = nextApplied,
+                        traceState = nextTrace,
+                    )
+                }
+            }
+        }
+    }
+
+    fun navigateTo(screen: SnapperScreen) {
+        _uiState.update { it.copy(currentScreen = screen) }
+        if (screen == SnapperScreen.Apps) {
+            loadAppsIfNeeded()
+        }
+    }
+
+    fun navigateBack() {
+        _uiState.update { it.copy(currentScreen = SnapperScreen.Home) }
+    }
+
+    fun prepareVpnIntent(): Intent? = VpnService.prepare(getApplication())
+
+    fun startVpn() {
+        val context = getApplication<Application>()
+        _uiState.update { state ->
+            state.copy(
+                appliedRules = state.rules,
+                traceState = TraceUiState.Idle,
+            )
+        }
+        ContextCompat.startForegroundService(context, SplitTunnelVpnService.startIntent(context))
+    }
+
+    fun stopVpn() {
+        traceJob?.cancel()
+        val context = getApplication<Application>()
+        context.startService(SplitTunnelVpnService.stopIntent(context))
+    }
+
+    fun reloadConfig() {
+        val state = _uiState.value
+        if (!state.isTunnelActive) return
+        val context = getApplication<Application>()
+        _uiState.update { it.copy(appliedRules = it.rules) }
+        context.startService(SplitTunnelVpnService.reloadIntent(context))
+    }
+
+    fun checkTrace() {
+        if (!_uiState.value.isTunnelActive) return
+        traceJob?.cancel()
+        traceJob = viewModelScope.launch {
+            _uiState.update { it.copy(traceState = TraceUiState.Checking) }
+            val result = traceChecker.check()
+            _uiState.update { state ->
+                val nextTrace = when (result) {
+                    is TraceCheckResult.Success -> TraceUiState.Result(result.trace)
+                    is TraceCheckResult.Failure -> TraceUiState.Error(result.message)
+                }
+                state.copy(traceState = nextTrace)
+            }
+        }
+    }
+
+    fun refreshBatteryOptimizationState() {
+        _uiState.update {
+            it.copy(isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations())
+        }
+    }
+
+    fun onAppSearchQueryChange(query: String) {
+        _uiState.update { it.copy(appSearchQuery = query) }
+    }
+
+    fun togglePackage(packageName: String) {
+        viewModelScope.launch {
+            ruleRepository.togglePackage(packageName)
+        }
+    }
+
+    fun onDomainInputChange(value: String) {
+        _uiState.update {
+            it.copy(domainInput = value, domainError = null)
+        }
+    }
+
+    fun submitDomain() {
+        val raw = _uiState.value.domainInput
+        when (val result = DomainNormalizer.normalizeDetailed(raw)) {
+            is NormalizationResult.Valid -> {
+                _uiState.update { it.copy(domainInput = "", domainError = null) }
+                viewModelScope.launch {
+                    ruleRepository.addDomain(result.domain)
+                }
+            }
+
+            is NormalizationResult.Invalid -> {
+                _uiState.update {
+                    it.copy(domainError = rejectionMessage(result.reason))
+                }
+            }
+        }
+    }
+
+    fun removeDomain(domain: String) {
+        viewModelScope.launch {
+            ruleRepository.removeDomain(domain)
+        }
+    }
+
+    fun applyPreset(preset: RulePreset) {
+        viewModelScope.launch {
+            preset.packages.forEach { packageName ->
+                ruleRepository.addPackage(packageName)
+            }
+            preset.domains.forEach { domain ->
+                ruleRepository.addDomain(domain)
+            }
+        }
+    }
+
+    private fun loadAppsIfNeeded() {
+        if (appsLoaded || _uiState.value.isLoadingApps) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingApps = true) }
+            val loaded = appCatalogProvider.loadApps()
+            appsLoaded = true
+            _uiState.update {
+                it.copy(
+                    apps = loaded,
+                    isLoadingApps = false,
+                )
+            }
+        }
+    }
+
+    private fun queryIgnoringBatteryOptimizations(): Boolean {
+        val context = getApplication<Application>()
+        val powerManager = context.getSystemService(PowerManager::class.java) ?: return true
+        return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    private fun rejectionMessage(reason: RejectionReason): String = when (reason) {
+        RejectionReason.BLANK -> "Введите домен"
+        RejectionReason.CONTAINS_WHITESPACE -> "Домен не должен содержать пробелы"
+        RejectionReason.INVALID_URI -> "Некорректный формат URL или домена"
+        RejectionReason.MISSING_HOST -> "Не удалось извлечь имя хоста"
+        RejectionReason.INVALID_PORT -> "Указан некорректный порт"
+        RejectionReason.IP_ADDRESS -> "IP-адреса не поддерживаются, укажите домен"
+        RejectionReason.MISSING_DOT -> "Домен должен содержать точку (например, example.com)"
+        RejectionReason.INVALID_LABEL -> "Недопустимые символы в имени домена"
+        RejectionReason.INVALID_LENGTH -> "Слишком длинное имя домена"
+    }
+}
