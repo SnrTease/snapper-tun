@@ -1,0 +1,105 @@
+# snapper-tun — Architecture & Constraints
+
+## Метаданные проекта
+- Репозиторий / `rootProject.name`: `snapper-tun`
+- Имя приложения (`app_name`): `Snapper`
+- Package / `applicationId` / `namespace`: `dev.<ник>.snapper`
+- Целевая платформа: Android без root, Kotlin, Jetpack Compose, Material 3
+- `minSdk = 29` (нужен `ConnectivityManager.getConnectionOwnerUid()`)
+
+## Цель проекта
+Android-приложение для раздельной маршрутизации трафика (split tunneling):
+- Весь трафик перехватывается в локальный TUN-интерфейс через `VpnService`.
+- Выбранные пользователем приложения (`package_name`) и домены (`domain_suffix`) направляются в локальный SOCKS5-upstream (`usque`, `127.0.0.1:1080`).
+- Весь остальной трафик идёт напрямую (`direct`).
+
+## Целевой стек и зависимости
+- UI: Jetpack Compose + Material 3 (строгий, минималистичный, функциональный интерфейс без декоративных градиентов и лишнего визуального шума).
+- Ядро маршрутизации: `sing-box 1.14.13` (`app/libs/libbox.aar`).
+- Локальный upstream-клиент: `usque` в режиме SOCKS5 на `127.0.0.1:1080`.
+- Хранилище: DataStore Preferences + `kotlinx.serialization` (`selectedPackages`, `customDomains`, пресеты).
+- Тесты: JUnit 4/5 на обычной JVM (без Robolectric там, где можно обойтись чистым Kotlin/JDK).
+
+## Структура пакетов (`dev.<ник>.snapper`)
+- `vpn/` — `SplitTunnelVpnService` (foreground `VpnService`, lifecycle, `onRevoke()`, Always-on VPN, защита от петель маршрутизации).
+- `core/` — `CoreController` (интерфейс + реализация поверх `libbox.aar` либо `StubCoreController`), `UsqueController`, `TraceChecker`, `DomainCaptureBuffer`.
+- `config/` — `ConfigBuilder` (JSON для `sing-box 1.14.13`), `DomainNormalizer` (`java.net.URI` + `java.net.IDN`), `Presets`.
+- `data/` — `RuleRepository` (DataStore), `AppCatalogProvider` (список приложений с `INTERNET` через `<queries>`).
+- `ui/` — главный экран (тумблер, статус, trace, карточка оптимизации батареи), экран выбора приложений, экран доменов и пресетов, экран «Поймать домены», `QuickSettingsTileService`.
+
+## Жёсткие ограничения и запреты
+1. Схема `sing-box 1.14.13` — НЕ использовать устаревшие поля:
+   - ЗАПРЕЩЕНО `inbound.sniff` — использовать правило `{ "action": "sniff" }`.
+   - ЗАПРЕЩЕНО outbound типа `dns` — использовать правило `{ "protocol": "dns", "action": "hijack-dns" }`.
+   - ЗАПРЕЩЕНО `package_name` внутри `dns.rules` (системный DNS уходит от `netd`; `package_name` работает только в `route.rules`).
+   - При пустых `customDomains` или `selectedPackages` НЕ добавлять правила с пустыми массивами `[]`.
+2. `VpnService.Builder` и разрешения:
+   - ЗАПРЕЩЕНО смешивать `addAllowedApplication()` и `addDisallowedApplication()` в одном билдере.
+   - По умолчанию исключать собственный пакет через `addDisallowedApplication(context.packageName)` (так запросы `usque` и локального `TraceChecker` не зацикливаются). Оставить хук/TODO под `VpnService.protect(fd)` для режима Lockdown.
+   - НЕ добавлять `QUERY_ALL_PACKAGES`: использовать `<queries>` с `ACTION_MAIN` + `CATEGORY_LAUNCHER` и фильтровать по `Manifest.permission.INTERNET`.
+   - Сверить актуальный `foregroundServiceType` и соответствующие разрешения в манифесте под `targetSdk` проекта; учесть `POST_NOTIFICATIONS` для Android 13+ (API 33+).
+3. Реальные API — НЕ выдумывать:
+   - Перед реализацией классов поверх `libbox.aar` сначала изучить реальные сигнатуры в `app/libs/libbox.aar` (извлечь `classes.jar` / прогнать `javap`). Если `.aar` отсутствует — оставить чистый интерфейс + заглушку с явным TODO.
+   - Перед запуском `usque` проверить фактические флаги подключённого бинарника/библиотеки (`--help` или README).
+4. Дисциплина правок и проверок:
+   - Менять только файлы, относящиеся к текущему шагу.
+   - Не вставлять в код и конфиги личные ключи, токены или реальные профили прокси.
+   - Команды сборки: `.\gradlew.bat test assembleDebug` (Windows PowerShell) или `./gradlew test assembleDebug` (Bash).
+   - При правке `ConfigBuilder` прогонять `sing-box check -c <file>`, если бинарник `sing-box` доступен в окружении.
+   - Если коммитишь изменения в Git — без трейлеров `Co-Authored-By`.
+
+## Эталонный JSON-конфиг `sing-box 1.14.13`
+```json
+{
+  "dns": {
+    "servers": [
+      { "type": "local", "tag": "dns-local" },
+      { "type": "https", "tag": "dns-remote", "server": "1.1.1.1", "detour": "warp" }
+    ],
+    "rules": [
+      {
+        "domain_suffix": ["youtube.com", "googlevideo.com", "ytimg.com", "ggpht.com"],
+        "server": "dns-remote"
+      }
+    ],
+    "final": "dns-local",
+    "reverse_mapping": true
+  },
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "address": ["172.19.0.1/30"],
+      "auto_route": true,
+      "mtu": 1408
+    }
+  ],
+  "outbounds": [
+    { "type": "direct", "tag": "direct" },
+    {
+      "type": "socks",
+      "tag": "warp",
+      "server": "127.0.0.1",
+      "server_port": 1080
+    }
+  ],
+  "route": {
+    "rules": [
+      { "action": "sniff" },
+      { "protocol": "dns", "action": "hijack-dns" },
+      {
+        "package_name": ["com.supercell.brawlstars", "com.google.android.youtube"],
+        "action": "route",
+        "outbound": "warp"
+      },
+      {
+        "domain_suffix": ["youtube.com", "googlevideo.com", "ytimg.com", "ggpht.com"],
+        "action": "route",
+        "outbound": "warp"
+      }
+    ],
+    "final": "direct",
+    "default_domain_resolver": "dns-local"
+  }
+}
+```

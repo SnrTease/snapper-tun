@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Snapper</string>
+    <string name="vpn_notification_channel_name">Snapper VPN</string>
+    <string name="vpn_notification_action_stop">Stop</string>
+    <string name="vpn_status_disconnected">Disconnected</string>
+    <string name="vpn_status_connecting">Connecting…</string>
+    <string name="vpn_status_connected">Connected (direct stub)</string>
+    <string name="vpn_status_error">Error: %1$s</string>
+</resources>
