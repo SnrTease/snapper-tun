@@ -146,7 +146,11 @@ class DomainCaptureBuffer(
             Regex("\\bdns:?\\s+exchanged\\s+[A-Z]+\\s+(\\S+)", RegexOption.IGNORE_CASE),
             Regex("\\blookup\\s+(\\S+)", RegexOption.IGNORE_CASE),
             Regex("\\bsniffed\\s+domain:?\\s+(\\S+)", RegexOption.IGNORE_CASE),
-            Regex("\\b(?:domain|host|sni)=([^\\s,;\\])\"]+)", RegexOption.IGNORE_CASE),
+            Regex("\\b(?:domain|host|sni)\\s*[:=]\\s*([^\\s,;\\])\"]+)", RegexOption.IGNORE_CASE),
+        )
+        private val IGNORED_LINE_MARKERS = listOf(
+            "found package name:",
+            "found process path:",
         )
         private val IGNORED_KEY_PREFIXES = listOf(
             "package_name=",
@@ -172,6 +176,8 @@ class DomainCaptureBuffer(
             if (rawLine.isBlank()) return null
             val cleaned = ANSI_ESCAPE_REGEX.replace(rawLine, "").trim()
             if (cleaned.isEmpty()) return null
+            val lowerCleaned = cleaned.lowercase()
+            if (IGNORED_LINE_MARKERS.any { lowerCleaned.contains(it) }) return null
 
             // 1. Prefer explicit connection/DNS/host fields to minimize false positives from log noise.
             for (pattern in STRUCTURED_TARGET_REGEXES) {

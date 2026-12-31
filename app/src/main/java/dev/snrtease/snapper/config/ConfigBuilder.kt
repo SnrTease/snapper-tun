@@ -95,6 +95,7 @@ object ConfigBuilder {
                     }
                     put("auto_route", true)
                     put("mtu", TUN_MTU)
+                    put("stack", "gvisor")
                 }
             }
 

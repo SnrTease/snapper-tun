@@ -18,9 +18,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.CoreController
-import dev.snrtease.snapper.core.StubCoreController
+import dev.snrtease.snapper.core.LibboxCoreController
+import dev.snrtease.snapper.core.LibboxPlatformHost
 import dev.snrtease.snapper.core.TunnelStatus
 import dev.snrtease.snapper.ui.QuickSettingsTileService
+import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.RoutePrefixIterator
+import io.nekohasekai.libbox.TunOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,13 +42,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Foreground [VpnService] shell for Snapper (Step 1: `direct` mode contract).
+ * Foreground [VpnService] hosting `libbox` (`sing-box 1.14.13`) in `direct` mode (Step 7).
  *
- * Uses [Builder.addDisallowedApplication] with this app's package name to prevent routing loops
- * without mixing allowed/disallowed lists. Exposes [protectSocket] for future `libbox` / Lockdown
- * integration.
+ * `tun0` is created strictly through a single contour inside [openTun] (called by `libbox`).
+ * Excludes this app via [Builder.addDisallowedApplication] without mixing allowed/disallowed lists,
+ * and exposes [protectSocket] wired to `libbox`'s `autoDetectInterfaceControl(fd)`.
  */
-class SplitTunnelVpnService : VpnService() {
+class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycleMutex = Mutex()
@@ -59,7 +63,7 @@ class SplitTunnelVpnService : VpnService() {
     private val tunLock = Any()
     private var tunInterface: ParcelFileDescriptor? = null
 
-    private fun createCoreController(): CoreController = StubCoreController()
+    private fun createCoreController(): CoreController = LibboxCoreController(this, this)
 
     override fun onCreate() {
         super.onCreate()
@@ -135,7 +139,110 @@ class SplitTunnelVpnService : VpnService() {
      * socket-control callback to this method when integrating `app/libs/libbox.aar` and for
      * Always-on Lockdown VPN support.
      */
-    fun protectSocket(fd: Int): Boolean = protect(fd)
+    override fun protectSocket(fd: Int): Boolean = protect(fd)
+
+    override fun openTun(options: TunOptions): Int {
+        if (prepare(this) != null) {
+            throw IllegalStateException("VPN consent has not been granted")
+        }
+        val builder = configureVpnBuilder(Builder(), options)
+        val established = builder.establish()
+            ?: throw IllegalStateException("VpnService.Builder.establish() returned null")
+        synchronized(tunLock) {
+            val previous = tunInterface
+            tunInterface = established
+            closeQuietly(previous)
+        }
+        return established.fd
+    }
+
+    override fun closeTunDescriptor() {
+        closeTunInterface()
+    }
+
+    override fun requestStopFromCore() {
+        initiateStop()
+    }
+
+    override fun requestReloadFromCore() {
+        if (isForeground.get() && !isStopping.get()) {
+            val token = commandSequence.incrementAndGet()
+            enqueueReload(token)
+        }
+    }
+
+    /**
+     * Configures the [Builder] strictly from `libbox` [TunOptions].
+     *
+     * Uses [Builder.addDisallowedApplication] only — never mixes allowed/disallowed lists.
+     */
+    private fun configureVpnBuilder(builder: Builder, options: TunOptions): Builder {
+        builder
+            .setSession(getString(R.string.app_name))
+            .setMtu(options.mtu)
+            .setMetered(false)
+
+        addAddresses(builder, options.inet4Address)
+        addAddresses(builder, options.inet6Address)
+
+        if (options.autoRoute) {
+            val dnsMode = options.dnsMode?.value
+            if (dnsMode != Libbox.DNSModeDisabled) {
+                val dnsIterator = options.dnsServerAddress
+                while (dnsIterator.hasNext()) {
+                    val server = dnsIterator.next()
+                    if (!server.isNullOrBlank()) {
+                        builder.addDnsServer(server)
+                    }
+                }
+            }
+
+            if (!addRoutes(builder, options.inet4RouteAddress)) {
+                addRoutes(builder, options.inet4RouteRange)
+            }
+            if (!addRoutes(builder, options.inet6RouteAddress)) {
+                addRoutes(builder, options.inet6RouteRange)
+            }
+        }
+
+        val excludedPackages = mutableSetOf(packageName)
+        val excludeIterator = options.excludePackage
+        while (excludeIterator.hasNext()) {
+            val pkg = excludeIterator.next()
+            if (!pkg.isNullOrBlank()) {
+                excludedPackages.add(pkg)
+            }
+        }
+        for (pkg in excludedPackages) {
+            try {
+                builder.addDisallowedApplication(pkg)
+            } catch (error: PackageManager.NameNotFoundException) {
+                if (pkg == packageName) {
+                    throw IllegalStateException("Unable to exclude own package from VPN: $pkg", error)
+                }
+                Log.w(TAG, "Excluded package not found: $pkg")
+            }
+        }
+
+        return builder
+    }
+
+    private fun addAddresses(builder: Builder, iterator: RoutePrefixIterator) {
+        while (iterator.hasNext()) {
+            val prefix = iterator.next() ?: continue
+            builder.addAddress(prefix.address(), prefix.prefix())
+        }
+    }
+
+    private fun addRoutes(builder: Builder, iterator: RoutePrefixIterator): Boolean {
+        var addedAny = false
+        while (iterator.hasNext()) {
+            val prefix = iterator.next() ?: continue
+            builder.addRoute(prefix.address(), prefix.prefix())
+            addedAny = true
+        }
+        return addedAny
+    }
 
     private fun enqueueStart(token: Long) {
         activeCommandJob?.cancel()
@@ -145,7 +252,9 @@ class SplitTunnelVpnService : VpnService() {
                     return@withLock
                 }
                 try {
-                    ensureTunEstablished()
+                    if (prepare(this@SplitTunnelVpnService) != null) {
+                        throw IllegalStateException("VPN consent has not been granted")
+                    }
                     coreController.start()
                     if (coreController.status.value is TunnelStatus.Error) {
                         closeTunInterface()
@@ -220,49 +329,6 @@ class SplitTunnelVpnService : VpnService() {
                 }
             }
         }
-    }
-
-    private fun ensureTunEstablished() {
-        synchronized(tunLock) {
-            if (tunInterface != null) {
-                return
-            }
-        }
-        if (prepare(this) != null) {
-            throw IllegalStateException("VPN consent has not been granted")
-        }
-        val builder = configureVpnBuilder(Builder())
-        val established = builder.establish()
-            ?: throw IllegalStateException("VpnService.Builder.establish() returned null")
-        synchronized(tunLock) {
-            val previous = tunInterface
-            tunInterface = established
-            closeQuietly(previous)
-        }
-    }
-
-    /**
-     * Configures the [Builder] for `direct` mode.
-     *
-     * Strictly uses [Builder.addDisallowedApplication] only — never mix with
-     * `addAllowedApplication()` in the same builder.
-     */
-    private fun configureVpnBuilder(builder: Builder): Builder {
-        builder
-            .setSession(getString(R.string.app_name))
-            .setMtu(TUN_MTU)
-            .addAddress(TUN_ADDRESS_IPV4, TUN_PREFIX_IPV4)
-            .addRoute(DEFAULT_ROUTE_IPV4, DEFAULT_ROUTE_PREFIX_IPV4)
-
-        try {
-            builder.addDisallowedApplication(packageName)
-        } catch (error: PackageManager.NameNotFoundException) {
-            throw IllegalStateException("Unable to exclude own package from VPN: $packageName", error)
-        }
-
-        // TODO(libbox): Transfer or adapt TUN builder configuration once `libbox.aar` is inspected
-        // and real packet forwarding replaces `StubCoreController`.
-        return builder
     }
 
     private fun closeTunInterface() {
@@ -368,12 +434,6 @@ class SplitTunnelVpnService : VpnService() {
         const val NOTIFICATION_CHANNEL_ID = "snapper_vpn"
         const val NOTIFICATION_ID = 1001
         private const val REQUEST_CODE_STOP = 1002
-
-        private const val TUN_ADDRESS_IPV4 = "172.19.0.1"
-        private const val TUN_PREFIX_IPV4 = 30
-        private const val DEFAULT_ROUTE_IPV4 = "0.0.0.0"
-        private const val DEFAULT_ROUTE_PREFIX_IPV4 = 0
-        private const val TUN_MTU = 1408
 
         fun startIntent(context: Context): Intent =
             Intent(context, SplitTunnelVpnService::class.java).apply { action = ACTION_START }

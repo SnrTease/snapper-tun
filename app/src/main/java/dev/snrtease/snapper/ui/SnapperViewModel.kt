@@ -14,7 +14,7 @@ import dev.snrtease.snapper.config.Presets
 import dev.snrtease.snapper.config.RulePreset
 import dev.snrtease.snapper.core.CapturedDomain
 import dev.snrtease.snapper.core.DomainCaptureBuffer
-import dev.snrtease.snapper.core.StubLogStreamSource
+import dev.snrtease.snapper.core.LibboxLogStreamSource
 import dev.snrtease.snapper.core.TraceCheckResult
 import dev.snrtease.snapper.core.TraceChecker
 import dev.snrtease.snapper.core.TraceResult
@@ -93,7 +93,7 @@ class SnapperViewModel(
     private val ruleRepository = RuleRepository.create(application)
     private val appCatalogProvider = AppCatalogProvider(application)
     private val traceChecker = TraceChecker()
-    private val logStreamSource = StubLogStreamSource()
+    private val logStreamSource = LibboxLogStreamSource(application)
     private val domainCaptureBuffer = DomainCaptureBuffer(
         scope = viewModelScope,
         logSource = logStreamSource,
@@ -102,7 +102,7 @@ class SnapperViewModel(
     private val _uiState = MutableStateFlow(
         SnapperUiState(
             isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations(),
-            isCaptureUsingStub = true,
+            isCaptureUsingStub = false,
         ),
     )
     val uiState: StateFlow<SnapperUiState> = _uiState.asStateFlow()

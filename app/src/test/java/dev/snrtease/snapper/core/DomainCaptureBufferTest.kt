@@ -44,6 +44,10 @@ class DomainCaptureBufferTest {
             "xn--e1afmkfd.xn--p1ai",
             DomainCaptureBuffer.extractDomain("dns: lookup пример.рф."),
         )
+        assertEquals(
+            "rr1.googlevideo.com",
+            DomainCaptureBuffer.extractDomain("DEBUG[0003] sniffed protocol: tls, domain: rr1.googlevideo.com"),
+        )
 
         val ignoredLines = listOf(
             "",
@@ -56,6 +60,9 @@ class DomainCaptureBufferTest {
             "outbound connection to printer.local:5353",
             "INFO[0001] sing-box started in 12.34ms (v1.14.13)",
             "match package_name=[com.google.android.youtube]",
+            "INFO[0004] router: found package name: com.android.shell",
+            "INFO[0004] router: found package name: com.tgwsproxy.android, com.example.app",
+            "INFO[0004] router: found process path: /system/bin/curl, user id: 2000",
             "inbound/tun[tun-in]: tun interface initialized mtu=1408",
         )
         for (line in ignoredLines) {

@@ -17,6 +17,10 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -42,6 +46,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(files("libs/libbox.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.activity.compose)
