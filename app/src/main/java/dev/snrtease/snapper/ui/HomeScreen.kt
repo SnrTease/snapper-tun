@@ -42,6 +42,7 @@ fun HomeScreen(
     onToggleVpn: (Boolean) -> Unit,
     onReloadConfig: () -> Unit,
     onCheckTrace: () -> Unit,
+    onRegisterWarp: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenDomains: () -> Unit,
     onOpenCapture: () -> Unit,
@@ -123,6 +124,54 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.error,
                         )
+                    }
+                }
+            }
+
+            // WARP registration helper card (does not call VpnService.prepare or drop active VPN)
+            if (!state.isWarpConfigured) {
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = border,
+                    colors = CardDefaults.outlinedCardColors(containerColor = colors.surfaceVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Регистрация WARP",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "Создаст config.json, не отключая текущий VPN",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = onRegisterWarp,
+                                enabled = !state.isRegisteringWarp,
+                            ) {
+                                Text(if (state.isRegisteringWarp) "Регистрация…" else "Создать")
+                            }
+                        }
+                        if (state.warpRegisterError != null) {
+                            Text(
+                                text = state.warpRegisterError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
                     }
                 }
             }

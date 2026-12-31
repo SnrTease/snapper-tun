@@ -15,6 +15,7 @@ import dev.snrtease.snapper.config.RulePreset
 import dev.snrtease.snapper.core.CapturedDomain
 import dev.snrtease.snapper.core.DomainCaptureBuffer
 import dev.snrtease.snapper.core.LibboxLogStreamSource
+import dev.snrtease.snapper.core.ProcessUsqueController
 import dev.snrtease.snapper.core.TraceCheckResult
 import dev.snrtease.snapper.core.TraceChecker
 import dev.snrtease.snapper.core.TraceResult
@@ -62,6 +63,9 @@ data class SnapperUiState(
     val captureRemainingSeconds: Int = 0,
     val capturedDomains: List<CapturedDomain> = emptyList(),
     val isCaptureUsingStub: Boolean = true,
+    val isWarpConfigured: Boolean = false,
+    val isRegisteringWarp: Boolean = false,
+    val warpRegisterError: String? = null,
 ) {
     val isTunnelActive: Boolean
         get() = tunnelStatus == TunnelStatus.Connected || tunnelStatus == TunnelStatus.Connecting
@@ -93,6 +97,7 @@ class SnapperViewModel(
     private val ruleRepository = RuleRepository.create(application)
     private val appCatalogProvider = AppCatalogProvider(application)
     private val traceChecker = TraceChecker()
+    private val usqueRegistrar = ProcessUsqueController(application)
     private val logStreamSource = LibboxLogStreamSource(application)
     private val domainCaptureBuffer = DomainCaptureBuffer(
         scope = viewModelScope,
@@ -103,6 +108,7 @@ class SnapperViewModel(
         SnapperUiState(
             isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations(),
             isCaptureUsingStub = false,
+            isWarpConfigured = usqueRegistrar.hasConfig(),
         ),
     )
     val uiState: StateFlow<SnapperUiState> = _uiState.asStateFlow()
@@ -212,7 +218,27 @@ class SnapperViewModel(
 
     fun refreshBatteryOptimizationState() {
         _uiState.update {
-            it.copy(isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations())
+            it.copy(
+                isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations(),
+                isWarpConfigured = usqueRegistrar.hasConfig(),
+            )
+        }
+    }
+
+    fun registerWarpConfig() {
+        if (_uiState.value.isRegisteringWarp) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isRegisteringWarp = true, warpRegisterError = null)
+            }
+            val result = runCatching { usqueRegistrar.registerOnly() }
+            _uiState.update { state ->
+                state.copy(
+                    isRegisteringWarp = false,
+                    isWarpConfigured = usqueRegistrar.hasConfig(),
+                    warpRegisterError = result.exceptionOrNull()?.message,
+                )
+            }
         }
     }
 
@@ -283,6 +309,7 @@ class SnapperViewModel(
 
     override fun onCleared() {
         domainCaptureBuffer.stop()
+        usqueRegistrar.terminateImmediately()
         super.onCleared()
     }
 

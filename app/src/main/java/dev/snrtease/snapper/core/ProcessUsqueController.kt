@@ -67,6 +67,30 @@ class ProcessUsqueController(
         return File(dir, CONFIG_FILE_NAME)
     }
 
+    fun hasConfig(): Boolean {
+        val cfg = configFile()
+        return cfg.exists() && cfg.length() > 0L
+    }
+
+    /**
+     * Performs initial WARP registration without invoking `VpnService.prepare()`, so an active
+     * external VPN (used to reach `api.cloudflareclient.com`) is not disconnected mid-flight.
+     */
+    suspend fun registerOnly() = mutex.withLock {
+        val bin = binaryFile()
+        if (!bin.exists()) {
+            throw IllegalStateException("usque binary not found at ${bin.absolutePath}")
+        }
+        if (!bin.canExecute()) {
+            throw IllegalStateException("usque binary is not executable: ${bin.absolutePath}")
+        }
+        val cfg = configFile()
+        if (!cfg.exists() || cfg.length() == 0L) {
+            registerConfig(bin, cfg)
+        }
+        enforceOwnerOnlyPermissions(cfg)
+    }
+
     override suspend fun start() = mutex.withLock {
         val current = activeProcess
         if (current != null && current.isAlive && _isRunning.value) {

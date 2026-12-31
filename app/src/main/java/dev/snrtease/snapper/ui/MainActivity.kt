@@ -105,6 +105,7 @@ private fun SnapperApp(
             onToggleVpn = handleToggleVpn,
             onReloadConfig = viewModel::reloadConfig,
             onCheckTrace = viewModel::checkTrace,
+            onRegisterWarp = viewModel::registerWarpConfig,
             onOpenApps = { viewModel.navigateTo(SnapperScreen.Apps) },
             onOpenDomains = { viewModel.navigateTo(SnapperScreen.Domains) },
             onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },
