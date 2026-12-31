@@ -2,6 +2,7 @@ package dev.snrtease.snapper.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import android.net.VpnService
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
@@ -65,7 +66,9 @@ data class SnapperUiState(
     val isCaptureUsingStub: Boolean = true,
     val isWarpConfigured: Boolean = false,
     val isRegisteringWarp: Boolean = false,
+    val isImportingWarpConfig: Boolean = false,
     val warpRegisterError: String? = null,
+    val warpConfigMessage: String? = null,
 ) {
     val isTunnelActive: Boolean
         get() = tunnelStatus == TunnelStatus.Connected || tunnelStatus == TunnelStatus.Connecting
@@ -226,10 +229,14 @@ class SnapperViewModel(
     }
 
     fun registerWarpConfig() {
-        if (_uiState.value.isRegisteringWarp) return
+        if (_uiState.value.isRegisteringWarp || _uiState.value.isImportingWarpConfig) return
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isRegisteringWarp = true, warpRegisterError = null)
+                it.copy(
+                    isRegisteringWarp = true,
+                    warpRegisterError = null,
+                    warpConfigMessage = null,
+                )
             }
             val result = runCatching { usqueRegistrar.registerOnly() }
             _uiState.update { state ->
@@ -237,6 +244,37 @@ class SnapperViewModel(
                     isRegisteringWarp = false,
                     isWarpConfigured = usqueRegistrar.hasConfig(),
                     warpRegisterError = result.exceptionOrNull()?.message,
+                    warpConfigMessage = if (result.isSuccess && usqueRegistrar.hasConfig()) {
+                        "config.json создан (права 0600)"
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    fun importWarpConfig(uri: Uri) {
+        if (_uiState.value.isRegisteringWarp || _uiState.value.isImportingWarpConfig) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isImportingWarpConfig = true,
+                    warpRegisterError = null,
+                    warpConfigMessage = null,
+                )
+            }
+            val result = runCatching { usqueRegistrar.importConfigFromUri(uri) }
+            _uiState.update { state ->
+                state.copy(
+                    isImportingWarpConfig = false,
+                    isWarpConfigured = usqueRegistrar.hasConfig(),
+                    warpRegisterError = result.exceptionOrNull()?.message,
+                    warpConfigMessage = if (result.isSuccess) {
+                        "config.json импортирован (права 0600)"
+                    } else {
+                        null
+                    },
                 )
             }
         }

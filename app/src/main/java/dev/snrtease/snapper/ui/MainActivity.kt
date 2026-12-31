@@ -74,6 +74,14 @@ private fun SnapperApp(
         }
     }
 
+    val importConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importWarpConfig(uri)
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
@@ -106,6 +114,7 @@ private fun SnapperApp(
             onReloadConfig = viewModel::reloadConfig,
             onCheckTrace = viewModel::checkTrace,
             onRegisterWarp = viewModel::registerWarpConfig,
+            onImportWarpConfig = { importConfigLauncher.launch(arrayOf("*/*")) },
             onOpenApps = { viewModel.navigateTo(SnapperScreen.Apps) },
             onOpenDomains = { viewModel.navigateTo(SnapperScreen.Domains) },
             onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },

@@ -43,6 +43,7 @@ fun HomeScreen(
     onReloadConfig: () -> Unit,
     onCheckTrace: () -> Unit,
     onRegisterWarp: () -> Unit,
+    onImportWarpConfig: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenDomains: () -> Unit,
     onOpenCapture: () -> Unit,
@@ -128,19 +129,22 @@ fun HomeScreen(
                 }
             }
 
-            // WARP registration helper card (does not call VpnService.prepare or drop active VPN)
-            if (!state.isWarpConfigured) {
-                OutlinedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    border = border,
-                    colors = CardDefaults.outlinedCardColors(containerColor = colors.surfaceVariant),
+            // WARP config card: register directly or import an existing config.json without dropping active VPN
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = border,
+                colors = CardDefaults.outlinedCardColors(
+                    containerColor = if (state.isWarpConfigured) colors.surface else colors.surfaceVariant,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    val busy = state.isRegisteringWarp || state.isImportingWarpConfig
+                    if (!state.isWarpConfigured) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -153,25 +157,73 @@ fun HomeScreen(
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    text = "Создаст config.json, не отключая текущий VPN",
+                                    text = "Создайте config.json (без отключения текущего VPN) или импортируйте готовый файл",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
                             }
                             Button(
                                 onClick = onRegisterWarp,
-                                enabled = !state.isRegisteringWarp,
+                                enabled = !busy,
                             ) {
                                 Text(if (state.isRegisteringWarp) "Регистрация…" else "Создать")
                             }
                         }
-                        if (state.warpRegisterError != null) {
+                        OutlinedButton(
+                            onClick = onImportWarpConfig,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(
-                                text = state.warpRegisterError,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.error,
+                                if (state.isImportingWarpConfig) {
+                                    "Импорт…"
+                                } else {
+                                    "Импортировать config.json"
+                                },
                             )
                         }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Конфиг WARP",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = state.warpConfigMessage ?: "config.json готов",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (state.warpConfigMessage != null) {
+                                        colors.primary
+                                    } else {
+                                        colors.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onImportWarpConfig,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (state.isImportingWarpConfig) {
+                                        "Импорт…"
+                                    } else {
+                                        "Импортировать config.json"
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    if (state.warpRegisterError != null) {
+                        Text(
+                            text = state.warpRegisterError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
                     }
                 }
             }

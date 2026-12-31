@@ -1,6 +1,7 @@
 package dev.snrtease.snapper.core
 
 import android.content.Context
+import android.net.Uri
 import android.system.Os
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -18,7 +19,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -64,12 +67,55 @@ class ProcessUsqueController(
 
     private fun configFile(): File {
         val dir = File(appContext.filesDir, CONFIG_DIR_NAME).apply { mkdirs() }
+        runCatching { Os.chmod(dir.absolutePath, OWNER_DIR_MODE) }
         return File(dir, CONFIG_FILE_NAME)
     }
 
     fun hasConfig(): Boolean {
         val cfg = configFile()
         return cfg.exists() && cfg.length() > 0L
+    }
+
+    /**
+     * Imports a user-selected `config.json` from a SAF [Uri] into private
+     * `filesDir/usque/config.json` with `0600` permissions after minimal JSON validation.
+     * Never logs file contents, keys, tokens, or the source URI.
+     */
+    suspend fun importConfigFromUri(uri: Uri) = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val rawBytes = readBoundedBytes(uri, UsqueConfigValidator.MAX_CONFIG_BYTES + 1)
+            val validated = when (val result = UsqueConfigValidator.validate(rawBytes)) {
+                is UsqueConfigValidator.ValidationResult.Valid -> result.normalizedUtf8Bytes
+                is UsqueConfigValidator.ValidationResult.Invalid -> {
+                    Log.w(TAG, "WARP config import rejected: ${result.message}")
+                    throw IllegalStateException(result.message)
+                }
+            }
+
+            val cfg = configFile()
+            val tmp = File(cfg.parentFile, "$CONFIG_FILE_NAME.tmp")
+            try {
+                FileOutputStream(tmp).use { out ->
+                    out.write(validated)
+                    out.flush()
+                    out.fd.sync()
+                }
+                enforceOwnerOnlyPermissions(tmp)
+                if (!tmp.renameTo(cfg)) {
+                    cfg.delete()
+                    if (!tmp.renameTo(cfg)) {
+                        tmp.copyTo(cfg, overwrite = true)
+                    }
+                }
+                enforceOwnerOnlyPermissions(cfg)
+            } finally {
+                if (tmp.exists()) {
+                    tmp.delete()
+                }
+            }
+
+            Log.i(TAG, "WARP config imported (${validated.size} bytes, mode 0600)")
+        }
     }
 
     /**
@@ -339,6 +385,34 @@ class ProcessUsqueController(
         runCatching { Os.chmod(file.absolutePath, OWNER_READ_WRITE_MODE) }
     }
 
+    private fun readBoundedBytes(uri: Uri, maxBytes: Int): ByteArray {
+        val input = try {
+            appContext.contentResolver.openInputStream(uri)
+        } catch (error: SecurityException) {
+            throw IllegalStateException("Нет доступа к выбранному файлу", error)
+        } catch (error: IOException) {
+            throw IllegalStateException("Не удалось прочитать выбранный файл", error)
+        } ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+
+        return try {
+            input.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                var total = 0
+                while (total < maxBytes) {
+                    val toRead = minOf(buffer.size, maxBytes - total)
+                    val read = stream.read(buffer, 0, toRead)
+                    if (read <= 0) break
+                    out.write(buffer, 0, read)
+                    total += read
+                }
+                out.toByteArray()
+            }
+        } catch (error: IOException) {
+            throw IllegalStateException("Ошибка чтения выбранного файла", error)
+        }
+    }
+
     private fun isTcpPortOpen(host: String, port: Int): Boolean = try {
         Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), PROBE_TIMEOUT_MS)
@@ -353,6 +427,7 @@ class ProcessUsqueController(
         const val BINARY_NAME = "libusque.so"
         const val CONFIG_DIR_NAME = "usque"
         const val CONFIG_FILE_NAME = "config.json"
+        const val OWNER_DIR_MODE = 448 // 0700
         const val OWNER_READ_WRITE_MODE = 384 // 0600
 
         const val REGISTER_TIMEOUT_MS = 25_000L
