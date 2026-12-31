@@ -46,6 +46,9 @@ class ProcessUsqueController(
         stopTimeoutMs = 3_000L,
         restartBackoffMs = 1_500L,
         maxRestartAttempts = 3,
+        // `endpoint_pub_key` pinning stays enforced in usque; `cloudflare.com` avoids
+        // ISP timeouts triggered by the default `consumer-masque.cloudflareclient.com` SNI.
+        sniAddress = DEFAULT_SNI_ADDRESS,
     ),
 ) : UsqueController {
 
@@ -194,13 +197,17 @@ class ProcessUsqueController(
 
         stopInternal()
 
-        val cmd = listOf(
-            bin.absolutePath,
-            "-c", cfg.absolutePath,
-            "socks",
-            "-b", config.host,
-            "-p", config.port.toString(),
-        )
+        val cmd = buildList {
+            add(bin.absolutePath)
+            add("-c"); add(cfg.absolutePath)
+            add("socks")
+            add("-b"); add(config.host)
+            add("-p"); add(config.port.toString())
+            val sni = config.sniAddress?.trim()
+            if (!sni.isNullOrEmpty()) {
+                add("-s"); add(sni)
+            }
+        }
         Log.i(TAG, "Starting usque SOCKS5 on ${config.host}:${config.port} (attempt=${restartAttempt + 1})")
 
         val process = try {
@@ -429,6 +436,7 @@ class ProcessUsqueController(
         const val CONFIG_FILE_NAME = "config.json"
         const val OWNER_DIR_MODE = 448 // 0700
         const val OWNER_READ_WRITE_MODE = 384 // 0600
+        const val DEFAULT_SNI_ADDRESS = "cloudflare.com"
 
         const val REGISTER_TIMEOUT_MS = 25_000L
         const val READINESS_POLL_MS = 150L

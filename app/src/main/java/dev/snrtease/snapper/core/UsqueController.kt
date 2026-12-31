@@ -12,6 +12,7 @@ data class UsqueConfig(
     val stopTimeoutMs: Long = DEFAULT_STOP_TIMEOUT_MS,
     val restartBackoffMs: Long = DEFAULT_RESTART_BACKOFF_MS,
     val maxRestartAttempts: Int = DEFAULT_MAX_RESTART_ATTEMPTS,
+    val sniAddress: String? = null,
 ) {
     init {
         require(host.isNotBlank()) { "host must not be blank" }
