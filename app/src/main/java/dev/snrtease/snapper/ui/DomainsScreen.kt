@@ -48,6 +48,7 @@ fun DomainsScreen(
     onSubmitDomain: () -> Unit,
     onRemoveDomain: (String) -> Unit,
     onApplyPreset: (RulePreset) -> Unit,
+    onOpenCapture: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val domains = state.sortedDomains
@@ -138,6 +139,9 @@ fun DomainsScreen(
                             OutlinedButton(onClick = { onApplyPreset(preset) }) {
                                 Text("+ ${preset.title}")
                             }
+                        }
+                        OutlinedButton(onClick = onOpenCapture) {
+                            Text("Поймать домены")
                         }
                     }
                 }

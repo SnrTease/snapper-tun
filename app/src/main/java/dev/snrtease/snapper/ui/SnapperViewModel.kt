@@ -12,6 +12,9 @@ import dev.snrtease.snapper.config.DomainNormalizer.NormalizationResult
 import dev.snrtease.snapper.config.DomainNormalizer.RejectionReason
 import dev.snrtease.snapper.config.Presets
 import dev.snrtease.snapper.config.RulePreset
+import dev.snrtease.snapper.core.CapturedDomain
+import dev.snrtease.snapper.core.DomainCaptureBuffer
+import dev.snrtease.snapper.core.StubLogStreamSource
 import dev.snrtease.snapper.core.TraceCheckResult
 import dev.snrtease.snapper.core.TraceChecker
 import dev.snrtease.snapper.core.TraceResult
@@ -33,6 +36,7 @@ enum class SnapperScreen {
     Home,
     Apps,
     Domains,
+    Capture,
 }
 
 sealed interface TraceUiState {
@@ -54,6 +58,10 @@ data class SnapperUiState(
     val domainInput: String = "",
     val domainError: String? = null,
     val isBatteryOptimizationIgnored: Boolean = false,
+    val isCaptureRecording: Boolean = false,
+    val captureRemainingSeconds: Int = 0,
+    val capturedDomains: List<CapturedDomain> = emptyList(),
+    val isCaptureUsingStub: Boolean = true,
 ) {
     val isTunnelActive: Boolean
         get() = tunnelStatus == TunnelStatus.Connected || tunnelStatus == TunnelStatus.Connecting
@@ -85,10 +93,16 @@ class SnapperViewModel(
     private val ruleRepository = RuleRepository.create(application)
     private val appCatalogProvider = AppCatalogProvider(application)
     private val traceChecker = TraceChecker()
+    private val logStreamSource = StubLogStreamSource()
+    private val domainCaptureBuffer = DomainCaptureBuffer(
+        scope = viewModelScope,
+        logSource = logStreamSource,
+    )
 
     private val _uiState = MutableStateFlow(
         SnapperUiState(
             isBatteryOptimizationIgnored = queryIgnoringBatteryOptimizations(),
+            isCaptureUsingStub = true,
         ),
     )
     val uiState: StateFlow<SnapperUiState> = _uiState.asStateFlow()
@@ -99,9 +113,25 @@ class SnapperViewModel(
     init {
         viewModelScope.launch {
             ruleRepository.rules.collect { rules ->
+                domainCaptureBuffer.updateCustomDomains(rules.customDomains)
                 _uiState.update { state ->
                     state.copy(rules = rules)
                 }
+            }
+        }
+        viewModelScope.launch {
+            domainCaptureBuffer.isRecording.collect { recording ->
+                _uiState.update { it.copy(isCaptureRecording = recording) }
+            }
+        }
+        viewModelScope.launch {
+            domainCaptureBuffer.remainingSeconds.collect { remaining ->
+                _uiState.update { it.copy(captureRemainingSeconds = remaining) }
+            }
+        }
+        viewModelScope.launch {
+            domainCaptureBuffer.capturedDomains.collect { captured ->
+                _uiState.update { it.copy(capturedDomains = captured) }
             }
         }
         viewModelScope.launch {
@@ -235,6 +265,25 @@ class SnapperViewModel(
                 ruleRepository.addDomain(domain)
             }
         }
+    }
+
+    fun startDomainCapture() {
+        domainCaptureBuffer.start()
+    }
+
+    fun stopDomainCapture() {
+        domainCaptureBuffer.stop()
+    }
+
+    fun addCapturedDomain(domain: String) {
+        viewModelScope.launch {
+            ruleRepository.addDomain(domain)
+        }
+    }
+
+    override fun onCleared() {
+        domainCaptureBuffer.stop()
+        super.onCleared()
     }
 
     private fun loadAppsIfNeeded() {

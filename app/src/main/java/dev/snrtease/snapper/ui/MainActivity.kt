@@ -107,6 +107,7 @@ private fun SnapperApp(
             onCheckTrace = viewModel::checkTrace,
             onOpenApps = { viewModel.navigateTo(SnapperScreen.Apps) },
             onOpenDomains = { viewModel.navigateTo(SnapperScreen.Domains) },
+            onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },
             onOpenBatterySettings = {
                 val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 runCatching { context.startActivity(intent) }
@@ -127,6 +128,16 @@ private fun SnapperApp(
             onSubmitDomain = viewModel::submitDomain,
             onRemoveDomain = viewModel::removeDomain,
             onApplyPreset = viewModel::applyPreset,
+            onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },
+        )
+
+        SnapperScreen.Capture -> CaptureDomainsScreen(
+            state = state,
+            onBack = viewModel::navigateBack,
+            onStartCapture = viewModel::startDomainCapture,
+            onStopCapture = viewModel::stopDomainCapture,
+            onAddDomain = viewModel::addCapturedDomain,
+            onReloadConfig = viewModel::reloadConfig,
         )
     }
 }

@@ -44,6 +44,7 @@ fun HomeScreen(
     onCheckTrace: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenDomains: () -> Unit,
+    onOpenCapture: () -> Unit,
     onOpenBatterySettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -247,6 +248,13 @@ fun HomeScreen(
                 onClick = onOpenDomains,
             )
 
+            NavigationCounterRow(
+                title = "Поймать домены",
+                count = if (state.capturedDomains.isEmpty()) null else state.capturedDomains.size,
+                border = border,
+                onClick = onOpenCapture,
+            )
+
             // Compact battery optimization hint card
             if (!state.isBatteryOptimizationIgnored) {
                 OutlinedCard(
@@ -286,7 +294,7 @@ fun HomeScreen(
 @Composable
 private fun NavigationCounterRow(
     title: String,
-    count: Int,
+    count: Int?,
     border: BorderStroke,
     onClick: () -> Unit,
 ) {
@@ -313,11 +321,13 @@ private fun NavigationCounterRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
+                if (count != null) {
+                    Text(
+                        text = count.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
                 Icon(
                     painter = painterResource(id = R.drawable.ic_chevron_right),
                     contentDescription = null,
