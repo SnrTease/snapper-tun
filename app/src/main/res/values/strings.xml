@@ -5,6 +5,6 @@
     <string name="vpn_notification_action_stop">Stop</string>
     <string name="vpn_status_disconnected">Отключено</string>
     <string name="vpn_status_connecting">Подключение…</string>
-    <string name="vpn_status_connected">Подключено (direct)</string>
+    <string name="vpn_status_connected">Подключено</string>
     <string name="vpn_status_error">Ошибка: %1$s</string>
 </resources>

@@ -9,7 +9,7 @@ import android.os.Process
 import android.system.OsConstants
 import android.util.Log
 import dev.snrtease.snapper.config.ConfigBuilder
-import dev.snrtease.snapper.data.RoutingRules
+import dev.snrtease.snapper.data.RuleRepository
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
@@ -33,6 +33,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.InetSocketAddress
@@ -53,14 +54,17 @@ interface LibboxPlatformHost {
 }
 
 /**
- * [CoreController] backed by `sing-box 1.14.13` (`app/libs/libbox.aar`) in `direct` mode (Step 7).
+ * [CoreController] backed by `sing-box 1.14.13` (`app/libs/libbox.aar`) and local `usque` SOCKS5
+ * upstream (Step 8).
  *
- * Step 7 uses [ConfigBuilder.build] with empty [RoutingRules] so all traffic goes `direct` and
- * DNS resolves via `dns-local` without blackholing while `usque` is not integrated yet (Step 8).
+ * Startup order: start [usqueController] on `127.0.0.1:1080` first, then read current rules from
+ * [ruleRepository] and start `libbox`. On failure, rolls back both cleanly.
  */
 class LibboxCoreController(
     context: Context,
     private val host: LibboxPlatformHost,
+    private val usqueController: UsqueController,
+    private val ruleRepository: RuleRepository,
 ) : CoreController {
 
     private val appContext = context.applicationContext
@@ -230,12 +234,13 @@ class LibboxCoreController(
         }
         _status.value = TunnelStatus.Connecting
         try {
+            usqueController.start()
             LibboxRuntime.ensureSetup(appContext)
             val server = commandServer ?: Libbox.newCommandServer(serverHandler, platformInterface).also {
                 it.start()
                 commandServer = it
             }
-            val configJson = buildDirectConfigJson()
+            val configJson = buildConfigJson()
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
         } catch (cancelled: CancellationException) {
@@ -261,7 +266,10 @@ class LibboxCoreController(
         }
         _status.value = TunnelStatus.Connecting
         try {
-            val configJson = buildDirectConfigJson()
+            if (!usqueController.isRunning.value) {
+                usqueController.start()
+            }
+            val configJson = buildConfigJson()
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
         } catch (cancelled: CancellationException) {
@@ -272,13 +280,12 @@ class LibboxCoreController(
         }
     }
 
-    private fun buildDirectConfigJson(): String {
-        // Step 7: direct-only routing (all traffic goes `direct`, DNS via `dns-local`).
-        // Step 8 will pass real `RoutingRules` from `RuleRepository` once `usque` is active.
-        return ConfigBuilder.build(RoutingRules())
+    private suspend fun buildConfigJson(): String {
+        val rules = ruleRepository.rules.first()
+        return ConfigBuilder.build(rules)
     }
 
-    private fun closeResourcesSafely() {
+    private suspend fun closeResourcesSafely() {
         unregisterNetworkCallback()
         val server = commandServer
         commandServer = null
@@ -289,6 +296,8 @@ class LibboxCoreController(
                 .onFailure { Log.w(TAG, "commandServer.close failed: ${it.message}") }
         }
         host.closeTunDescriptor()
+        runCatching { usqueController.stop() }
+            .onFailure { Log.w(TAG, "usqueController.stop failed: ${it.message}") }
         underlyingNetwork = null
         myTunName = null
     }

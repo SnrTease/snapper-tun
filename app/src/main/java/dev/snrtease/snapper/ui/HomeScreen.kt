@@ -342,6 +342,6 @@ private fun NavigationCounterRow(
 private fun statusLabel(status: TunnelStatus): String = when (status) {
     TunnelStatus.Disconnected -> "Отключено"
     TunnelStatus.Connecting -> "Подключение…"
-    TunnelStatus.Connected -> "Подключено (direct)"
+    TunnelStatus.Connected -> "Подключено"
     is TunnelStatus.Error -> "Ошибка"
 }

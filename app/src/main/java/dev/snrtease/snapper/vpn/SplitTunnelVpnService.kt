@@ -20,7 +20,9 @@ import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.CoreController
 import dev.snrtease.snapper.core.LibboxCoreController
 import dev.snrtease.snapper.core.LibboxPlatformHost
+import dev.snrtease.snapper.core.ProcessUsqueController
 import dev.snrtease.snapper.core.TunnelStatus
+import dev.snrtease.snapper.data.RuleRepository
 import dev.snrtease.snapper.ui.QuickSettingsTileService
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.RoutePrefixIterator
@@ -56,6 +58,7 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
     private val isStopping = AtomicBoolean(false)
     private val isForeground = AtomicBoolean(false)
 
+    private lateinit var usqueController: ProcessUsqueController
     private lateinit var coreController: CoreController
     private var statusObserverJob: Job? = null
     private var activeCommandJob: Job? = null
@@ -63,7 +66,15 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
     private val tunLock = Any()
     private var tunInterface: ParcelFileDescriptor? = null
 
-    private fun createCoreController(): CoreController = LibboxCoreController(this, this)
+    private fun createCoreController(): CoreController {
+        usqueController = ProcessUsqueController(this)
+        return LibboxCoreController(
+            context = this,
+            host = this,
+            usqueController = usqueController,
+            ruleRepository = RuleRepository.create(this),
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -125,6 +136,9 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
         activeCommandJob?.cancel()
         activeCommandJob = null
         closeTunInterface()
+        if (::usqueController.isInitialized) {
+            usqueController.terminateImmediately()
+        }
         if (VpnStateHolder.status.value !is TunnelStatus.Error) {
             publishStatus(TunnelStatus.Disconnected)
         }
