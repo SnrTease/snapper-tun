@@ -30,9 +30,9 @@
     },
     {
       "id": "rfl-geohide-supercell",
-      "name": "GeoHide US — Supercell / Brawl Stars",
+      "name": "GeoHide EU — Supercell / Brawl Stars",
       "protocol": "DOH",
-      "server": "https://us.geohide.ru/dns-query",
+      "server": "https://eu.geohide.ru/dns-query",
       "apps": [
         "com.supercell.brawlstars"
       ],
@@ -111,25 +111,10 @@
       "verifiedAt": "2027-01-01"
     },
     {
-      "id": "rfl-comss-ai",
-      "name": "Comss — AI-сервисы",
-      "protocol": "DOH",
-      "server": "https://dns.comss.one/dns-query",
-      "apps": [],
-      "domains": [
-        "copilot.microsoft.com",
-        "designer.microsoft.com",
-        "edgeservices.bing.com",
-        "sydney.bing.com"
-      ],
-      "note": "Источник: Noktomezo/RussiaFancyLists (AI-сервисы). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
-    },
-    {
       "id": "rfl-geohide-ai",
-      "name": "GeoHide US — AI-сервисы",
+      "name": "GeoHide EU — AI-сервисы",
       "protocol": "DOH",
-      "server": "https://us.geohide.ru/dns-query",
+      "server": "https://eu.geohide.ru/dns-query",
       "apps": [],
       "domains": [
         "a.claude.ai",
@@ -239,7 +224,7 @@
     },
     {
       "id": "rfl-bezmezhau-all",
-      "name": "Bezmezhau (все домены)",
+      "name": "Bezmezhau (400 доменов)",
       "protocol": "DOH",
       "server": "https://dns.bezmezhau.com/dns-query",
       "apps": [],
@@ -650,7 +635,7 @@
     },
     {
       "id": "rfl-comss-all",
-      "name": "Comss (все домены)",
+      "name": "Comss (5 доменов)",
       "protocol": "DOH",
       "server": "https://dns.comss.one/dns-query",
       "apps": [],
@@ -666,9 +651,9 @@
     },
     {
       "id": "rfl-geohide-all",
-      "name": "GeoHide US (все домены)",
+      "name": "GeoHide EU (392 домена)",
       "protocol": "DOH",
-      "server": "https://us.geohide.ru/dns-query",
+      "server": "https://eu.geohide.ru/dns-query",
       "apps": [],
       "domains": [
         "3.basecampapi.com",
@@ -1069,7 +1054,7 @@
     },
     {
       "id": "rfl-wl-dns-all",
-      "name": "WL DNS (все домены)",
+      "name": "WL DNS (163 домена)",
       "protocol": "DOH",
       "server": "https://dns.wlrus.cfd/dns-query",
       "apps": [],
@@ -1243,7 +1228,7 @@
     },
     {
       "id": "rfl-xbox-dns-all",
-      "name": "Xbox DNS",
+      "name": "Xbox DNS (2 домена)",
       "protocol": "DOH",
       "server": "https://xbox-dns.ru/dns-query",
       "apps": [],

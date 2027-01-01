@@ -184,6 +184,18 @@ def parse_hosts_domains(hosts_text: str) -> list[str]:
     return sorted(domains)
 
 
+def russian_domain_word(count: int) -> str:
+    n = count % 100
+    if 11 <= n <= 14:
+        return "доменов"
+    last = count % 10
+    if last == 1:
+        return "домен"
+    if 2 <= last <= 4:
+        return "домена"
+    return "доменов"
+
+
 def matches_suffix(domain: str, suffixes: tuple[str, ...]) -> bool:
     return any(domain == s or domain.endswith("." + s) for s in suffixes)
 
@@ -327,9 +339,11 @@ def build_entries(ctx: ssl.SSLContext, today: str) -> list[dict[str, Any]]:
 
         sc_domains = [d for d in domains if matches_suffix(d, SUPERCELL_SUFFIXES)]
         ai_domains = [d for d in domains if matches_suffix(d, AI_SUFFIXES)]
+        # Avoid splitting tiny providers (e.g. Comss with 5 domains) into redundant near-identical cards.
+        should_split_thematic = len(domains) > 10
 
         emitted_thematic_full_match = False
-        if len(sc_domains) >= 2:
+        if should_split_thematic and len(sc_domains) >= 2:
             supercell_entries.append(
                 {
                     "id": f"rfl-{key}-supercell",
@@ -345,7 +359,7 @@ def build_entries(ctx: ssl.SSLContext, today: str) -> list[dict[str, Any]]:
             if len(sc_domains) == len(domains):
                 emitted_thematic_full_match = True
 
-        if len(ai_domains) >= 2:
+        if should_split_thematic and len(ai_domains) >= 2:
             ai_entries.append(
                 {
                     "id": f"rfl-{key}-ai",
@@ -363,6 +377,7 @@ def build_entries(ctx: ssl.SSLContext, today: str) -> list[dict[str, Any]]:
 
         if not emitted_thematic_full_match:
             capped = domains[:MAX_DOMAINS_PER_ENTRY]
+            word = russian_domain_word(len(capped))
             note = "Источник: Noktomezo/RussiaFancyLists (no-crutch). Сторонний DNS-сервер."
             if len(domains) > MAX_DOMAINS_PER_ENTRY:
                 note = (
@@ -372,7 +387,7 @@ def build_entries(ctx: ssl.SSLContext, today: str) -> list[dict[str, Any]]:
             full_entries.append(
                 {
                     "id": f"rfl-{key}-all",
-                    "name": f"{effective_name} (все домены)" if (len(sc_domains) >= 2 or len(ai_domains) >= 2) else effective_name,
+                    "name": f"{effective_name} ({len(capped)} {word})",
                     "protocol": "DOH",
                     "server": doh_url,
                     "apps": [],
