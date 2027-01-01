@@ -254,6 +254,7 @@ private fun SnapperApp(
             onFormNoteChange = viewModel::onSmartDnsFormNoteChange,
             onFormDomainInputChange = viewModel::onSmartDnsFormDomainInputChange,
             onFormAddDomain = viewModel::addSmartDnsFormDomain,
+            onFormAddExistingDomain = viewModel::addSmartDnsFormExistingDomain,
             onFormRemoveDomain = viewModel::removeSmartDnsFormDomain,
             onSaveForm = viewModel::saveSmartDnsForm,
         )

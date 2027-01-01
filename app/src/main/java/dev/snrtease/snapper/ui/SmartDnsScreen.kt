@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -79,6 +80,7 @@ fun SmartDnsScreen(
     onFormNoteChange: (String) -> Unit,
     onFormDomainInputChange: (String) -> Unit,
     onFormAddDomain: () -> Unit,
+    onFormAddExistingDomain: (String) -> Unit,
     onFormRemoveDomain: (String) -> Unit,
     onSaveForm: () -> Unit,
 ) {
@@ -170,12 +172,14 @@ fun SmartDnsScreen(
             } else {
                 SmartDnsFormCard(
                     form = form,
+                    availableDomains = state.sortedDomains.filter { it !in form.domains },
                     onNameChange = onFormNameChange,
                     onProtocolChange = onFormProtocolChange,
                     onServerChange = onFormServerChange,
                     onNoteChange = onFormNoteChange,
                     onDomainInputChange = onFormDomainInputChange,
                     onAddDomain = onFormAddDomain,
+                    onAddExistingDomain = onFormAddExistingDomain,
                     onRemoveDomain = onFormRemoveDomain,
                     onSave = onSaveForm,
                     onCancel = onCancelEdit,
@@ -403,12 +407,14 @@ private fun SmartDnsProfileCard(
 @Composable
 private fun SmartDnsFormCard(
     form: SmartDnsFormState,
+    availableDomains: List<String>,
     onNameChange: (String) -> Unit,
     onProtocolChange: (SmartDnsProtocol) -> Unit,
     onServerChange: (String) -> Unit,
     onNoteChange: (String) -> Unit,
     onDomainInputChange: (String) -> Unit,
     onAddDomain: () -> Unit,
+    onAddExistingDomain: (String) -> Unit,
     onRemoveDomain: (String) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
@@ -533,6 +539,35 @@ private fun SmartDnsFormCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.error,
                 )
+            }
+
+            if (availableDomains.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Добавить из «Домены и пресеты»:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        for (candidate in availableDomains) {
+                            SuggestionChip(
+                                onClick = { onAddExistingDomain(candidate) },
+                                label = {
+                                    Text(
+                                        text = "+ $candidate",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
             }
 
             if (sortedDomains.isNotEmpty()) {

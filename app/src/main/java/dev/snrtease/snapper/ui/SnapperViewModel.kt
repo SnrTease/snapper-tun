@@ -707,6 +707,18 @@ class SnapperViewModel(
         }
     }
 
+    fun addSmartDnsFormExistingDomain(domain: String) {
+        val normalized = DomainNormalizer.normalize(domain) ?: return
+        _uiState.update { state ->
+            state.copy(
+                smartDnsForm = state.smartDnsForm.copy(
+                    domains = (state.smartDnsForm.domains + normalized).sorted().toSet(),
+                    domainError = null,
+                ),
+            )
+        }
+    }
+
     fun saveSmartDnsForm() {
         val form = _uiState.value.smartDnsForm
         val trimmedName = form.name.trim()
