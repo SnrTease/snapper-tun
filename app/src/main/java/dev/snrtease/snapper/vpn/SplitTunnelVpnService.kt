@@ -308,6 +308,9 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
                 }
                 try {
                     coreController.reloadConfig()
+                    if (coreController.status.value is TunnelStatus.Error) {
+                        closeTunInterface()
+                    }
                     if (isForeground.get() && !isStopping.get()) {
                         updateNotification(coreController.status.value)
                     }

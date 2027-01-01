@@ -35,6 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.snrtease.snapper.R
+import dev.snrtease.snapper.core.TunnelStatus
 import dev.snrtease.snapper.data.UpstreamMode
 import dev.snrtease.snapper.data.UsqueTransport
 
@@ -97,6 +98,22 @@ fun UpstreamScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val tunnelError = state.tunnelStatus as? TunnelStatus.Error
+            if (tunnelError != null) {
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, colors.error),
+                    colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+                ) {
+                    Text(
+                        text = tunnelError.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+
             if (state.hasPendingChanges) {
                 OutlinedCard(
                     modifier = Modifier.fillMaxWidth(),

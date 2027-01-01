@@ -201,13 +201,14 @@ fun HomeScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = "Проверка выхода и скорости",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(
                             onClick = onCheckTrace,
@@ -219,6 +220,8 @@ fun HomeScreen(
                                 } else {
                                     "Проверить"
                                 },
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

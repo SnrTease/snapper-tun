@@ -307,9 +307,12 @@ class LibboxCoreController(
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
         } catch (cancelled: CancellationException) {
+            closeResourcesSafely()
+            _status.value = TunnelStatus.Disconnected
             throw cancelled
         } catch (error: Exception) {
             Log.e(TAG, "Failed to reload libbox config: ${error.javaClass.simpleName}")
+            closeResourcesSafely()
             _status.value = TunnelStatus.Error(error.message ?: error.javaClass.simpleName)
         }
     }
