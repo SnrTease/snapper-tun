@@ -11,14 +11,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -29,12 +34,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -542,31 +551,28 @@ private fun SmartDnsFormCard(
             }
 
             if (availableDomains.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                var showDomainPicker by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { showDomainPicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
                     Text(
-                        text = "Добавить из «Домены и пресеты»:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
+                        text = "Выбрать из списка (${availableDomains.size})",
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
-                        for (candidate in availableDomains) {
-                            SuggestionChip(
-                                onClick = { onAddExistingDomain(candidate) },
-                                label = {
-                                    Text(
-                                        text = "+ $candidate",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                            )
-                        }
-                    }
+                }
+
+                if (showDomainPicker) {
+                    ExistingDomainsPickerDialog(
+                        availableDomains = availableDomains,
+                        onDismiss = { showDomainPicker = false },
+                        onConfirm = { picked ->
+                            picked.forEach(onAddExistingDomain)
+                            showDomainPicker = false
+                        },
+                    )
                 }
             }
 
@@ -893,4 +899,97 @@ private fun SmartDnsCatalogEntryItem(
 private fun formatCatalogDate(epochMs: Long): String {
     val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     return formatter.format(Date(epochMs))
+}
+
+@Composable
+private fun ExistingDomainsPickerDialog(
+    availableDomains: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<String>) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var search by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val filtered = remember(availableDomains, search) {
+        val q = search.trim()
+        if (q.isEmpty()) availableDomains else availableDomains.filter { it.contains(q, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Домены из общего списка") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Поиск домена") },
+                    singleLine = true,
+                )
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = "Ничего не найдено",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                    ) {
+                        items(items = filtered, key = { it }) { domain ->
+                            val isChecked = domain in selected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selected = if (isChecked) selected - domain else selected + domain
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(
+                                    checked = isChecked,
+                                    onCheckedChange = { checked ->
+                                        selected = if (checked) selected + domain else selected - domain
+                                    },
+                                )
+                                Text(
+                                    text = domain,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(selected) },
+                enabled = selected.isNotEmpty(),
+            ) {
+                Text(
+                    text = if (selected.isEmpty()) "Добавить" else "Добавить (${selected.size})",
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", maxLines = 1, softWrap = false)
+            }
+        },
+    )
 }
