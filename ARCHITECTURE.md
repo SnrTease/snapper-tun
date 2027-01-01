@@ -16,16 +16,16 @@ Android-приложение для раздельной маршрутизац�
 ## Целевой стек и зависимости
 - UI: Jetpack Compose + Material 3 (строгий, минималистичный, функциональный интерфейс без декоративных градиентов и лишнего визуального шума).
 - Ядро маршрутизации: `sing-box 1.14.13` (`app/libs/libbox.aar`).
-- Локальный upstream-клиент: `usque` в режиме SOCKS5 на `127.0.0.1:1080`.
-- Хранилище: DataStore Preferences + `kotlinx.serialization` (`selectedPackages`, `customDomains`, пресеты).
+- Локальный upstream-клиент: `usque` в режиме SOCKS5 на `127.0.0.1:1080` (переключатель транспорта `HTTP/3 ↔ HTTP/2`, конфиг в приватном `filesDir/usque/config.json` с правами `0600`).
+- Хранилище: DataStore Preferences + `kotlinx.serialization` (`selectedPackages`, `customDomains`, пресеты, транспорт `usque`).
 - Тесты: JUnit 4/5 на обычной JVM (без Robolectric там, где можно обойтись чистым Kotlin/JDK).
 
 ## Структура пакетов (`dev.<ник>.snapper`)
 - `vpn/` — `SplitTunnelVpnService` (foreground `VpnService`, lifecycle, `onRevoke()`, Always-on VPN, защита от петель маршрутизации).
-- `core/` — `CoreController` (интерфейс + реализация поверх `libbox.aar` либо `StubCoreController`), `UsqueController`, `TraceChecker`, `DomainCaptureBuffer`.
+- `core/` — `CoreController` (интерфейс + реализация поверх `libbox.aar` либо `StubCoreController`), `UsqueController`, `TraceChecker` (`cdn-cgi/trace` + проверка загрузки `>= 100 КБ`), `DomainCaptureBuffer`.
 - `config/` — `ConfigBuilder` (JSON для `sing-box 1.14.13`), `DomainNormalizer` (`java.net.URI` + `java.net.IDN`), `Presets`.
-- `data/` — `RuleRepository` (DataStore), `AppCatalogProvider` (список приложений с `INTERNET` через `<queries>`).
-- `ui/` — главный экран (тумблер, статус, trace, карточка оптимизации батареи), экран выбора приложений, экран доменов и пресетов, экран «Поймать домены», `QuickSettingsTileService`.
+- `data/` — `RuleRepository` (DataStore), `WarpSettingsRepository` (транспорт `usque` `HTTP/3 ↔ HTTP/2`), `AppCatalogProvider` (список приложений с `INTERNET` через `<queries>`).
+- `ui/` — главный экран (тумблер, статус, trace и загрузка `128 КБ`, карточка оптимизации батареи), экран `WARP` (`HTTP/3 ↔ HTTP/2`, регистрация/импорт `config.json`), экран выбора приложений, экран доменов и пресетов, экран «Поймать домены», `QuickSettingsTileService`.
 
 ## Жёсткие ограничения и запреты
 1. Схема `sing-box 1.14.13` — НЕ использовать устаревшие поля:
@@ -71,7 +71,8 @@ Android-приложение для раздельной маршрутизац�
       "tag": "tun-in",
       "address": ["172.19.0.1/30"],
       "auto_route": true,
-      "mtu": 1408
+      "mtu": 1408,
+      "stack": "gvisor"
     }
   ],
   "outbounds": [

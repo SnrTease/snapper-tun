@@ -113,7 +113,7 @@ private fun SnapperApp(
             onToggleVpn = handleToggleVpn,
             onReloadConfig = viewModel::reloadConfig,
             onCheckTrace = viewModel::checkTrace,
-            onOpenUpstream = { viewModel.navigateTo(SnapperScreen.Upstream) },
+            onOpenWarp = { viewModel.navigateTo(SnapperScreen.Warp) },
             onOpenApps = { viewModel.navigateTo(SnapperScreen.Apps) },
             onOpenDomains = { viewModel.navigateTo(SnapperScreen.Domains) },
             onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },
@@ -123,22 +123,12 @@ private fun SnapperApp(
             },
         )
 
-        SnapperScreen.Upstream -> UpstreamScreen(
+        SnapperScreen.Warp -> WarpScreen(
             state = state,
             onBack = viewModel::navigateBack,
-            onSelectMode = viewModel::selectUpstreamMode,
             onSelectUsqueTransport = viewModel::selectUsqueTransport,
             onRegisterWarp = viewModel::registerWarpConfig,
             onImportWarpConfig = { importConfigLauncher.launch(arrayOf("*/*")) },
-            onVlessInputChange = viewModel::onVlessInputChange,
-            onSaveVless = viewModel::saveVlessProfile,
-            onClearVless = viewModel::clearVlessProfile,
-            onSocksHostChange = viewModel::onSocksHostChange,
-            onSocksPortChange = viewModel::onSocksPortChange,
-            onSocksUsernameChange = viewModel::onSocksUsernameChange,
-            onSocksPasswordChange = viewModel::onSocksPasswordChange,
-            onSaveSocks5 = viewModel::saveSocks5Profile,
-            onClearSocks5 = viewModel::clearSocks5Profile,
             onReloadConfig = viewModel::reloadConfig,
         )
 

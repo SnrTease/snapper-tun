@@ -42,7 +42,7 @@ fun HomeScreen(
     onToggleVpn: (Boolean) -> Unit,
     onReloadConfig: () -> Unit,
     onCheckTrace: () -> Unit,
-    onOpenUpstream: () -> Unit,
+    onOpenWarp: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenDomains: () -> Unit,
     onOpenCapture: () -> Unit,
@@ -128,11 +128,11 @@ fun HomeScreen(
                 }
             }
 
-            // Upstream selector entry card
+            // WARP settings entry card (usque transport + config.json)
             OutlinedCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenUpstream),
+                    .clickable(onClick = onOpenWarp),
                 border = border,
                 colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
             ) {
@@ -145,11 +145,11 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Upstream",
+                            text = "WARP",
                             style = MaterialTheme.typography.bodyLarge,
                         )
                         Text(
-                            text = state.upstreamSummary,
+                            text = state.warpSummary,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -230,7 +230,7 @@ fun HomeScreen(
                         TraceUiState.Idle -> {
                             Text(
                                 text = if (state.isTunnelActive) {
-                                    "Нажмите «Проверить» (trace + загрузка 128 КБ через выбранный upstream)"
+                                    "Нажмите «Проверить» (trace + загрузка 128 КБ через 127.0.0.1:1080)"
                                 } else {
                                     "Включите туннель для проверки trace и загрузки >= 100 КБ"
                                 },

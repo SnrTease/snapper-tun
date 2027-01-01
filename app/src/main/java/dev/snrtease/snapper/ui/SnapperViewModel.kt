@@ -8,13 +8,11 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import dev.snrtease.snapper.config.ConfigBuilder
 import dev.snrtease.snapper.config.DomainNormalizer
 import dev.snrtease.snapper.config.DomainNormalizer.NormalizationResult
 import dev.snrtease.snapper.config.DomainNormalizer.RejectionReason
 import dev.snrtease.snapper.config.Presets
 import dev.snrtease.snapper.config.RulePreset
-import dev.snrtease.snapper.config.VlessUriParser
 import dev.snrtease.snapper.core.CapturedDomain
 import dev.snrtease.snapper.core.DomainCaptureBuffer
 import dev.snrtease.snapper.core.LibboxLogStreamSource
@@ -23,16 +21,13 @@ import dev.snrtease.snapper.core.TraceCheckResult
 import dev.snrtease.snapper.core.TraceChecker
 import dev.snrtease.snapper.core.TraceResult
 import dev.snrtease.snapper.core.TunnelStatus
-import dev.snrtease.snapper.core.UsqueConfig
 import dev.snrtease.snapper.data.AppCatalogProvider
 import dev.snrtease.snapper.data.AppEntry
 import dev.snrtease.snapper.data.RoutingRules
 import dev.snrtease.snapper.data.RuleRepository
-import dev.snrtease.snapper.data.Socks5Profile
-import dev.snrtease.snapper.data.UpstreamMode
-import dev.snrtease.snapper.data.UpstreamRepository
-import dev.snrtease.snapper.data.UpstreamSettings
 import dev.snrtease.snapper.data.UsqueTransport
+import dev.snrtease.snapper.data.WarpSettings
+import dev.snrtease.snapper.data.WarpSettingsRepository
 import dev.snrtease.snapper.vpn.SplitTunnelVpnService
 import dev.snrtease.snapper.vpn.VpnStateHolder
 import kotlinx.coroutines.Job
@@ -44,7 +39,7 @@ import kotlinx.coroutines.launch
 
 enum class SnapperScreen {
     Home,
-    Upstream,
+    Warp,
     Apps,
     Domains,
     Capture,
@@ -62,8 +57,8 @@ data class SnapperUiState(
     val tunnelStatus: TunnelStatus = TunnelStatus.Disconnected,
     val rules: RoutingRules = RoutingRules(),
     val appliedRules: RoutingRules? = null,
-    val upstream: UpstreamSettings = UpstreamSettings(),
-    val appliedUpstream: UpstreamSettings? = null,
+    val warpSettings: WarpSettings = WarpSettings(),
+    val appliedWarpSettings: WarpSettings? = null,
     val traceState: TraceUiState = TraceUiState.Idle,
     val apps: List<AppEntry> = emptyList(),
     val isLoadingApps: Boolean = false,
@@ -80,15 +75,6 @@ data class SnapperUiState(
     val isImportingWarpConfig: Boolean = false,
     val warpRegisterError: String? = null,
     val warpConfigMessage: String? = null,
-    val vlessInput: String = "",
-    val vlessError: String? = null,
-    val vlessMessage: String? = null,
-    val socksHostInput: String = "",
-    val socksPortInput: String = "1080",
-    val socksUsernameInput: String = "",
-    val socksPasswordInput: String = "",
-    val socksError: String? = null,
-    val socksMessage: String? = null,
 ) {
     val isTunnelActive: Boolean
         get() = tunnelStatus == TunnelStatus.Connected || tunnelStatus == TunnelStatus.Connecting
@@ -96,36 +82,16 @@ data class SnapperUiState(
     val hasPendingChanges: Boolean
         get() = isTunnelActive &&
             ((appliedRules != null && rules != appliedRules) ||
-                (appliedUpstream != null && upstream != appliedUpstream))
+                (appliedWarpSettings != null && warpSettings != appliedWarpSettings))
 
-    val upstreamSummary: String
-        get() = when (upstream.mode) {
-            UpstreamMode.USQUE -> {
-                val transport = when (upstream.usqueTransport) {
-                    UsqueTransport.HTTP3 -> "HTTP/3"
-                    UsqueTransport.HTTP2 -> "HTTP/2"
-                }
-                val cfgState = if (isWarpConfigured) "готов" else "нужен config.json"
-                "Cloudflare WARP ($transport, $cfgState)"
+    val warpSummary: String
+        get() {
+            val transport = when (warpSettings.usqueTransport) {
+                UsqueTransport.HTTP3 -> "HTTP/3"
+                UsqueTransport.HTTP2 -> "HTTP/2"
             }
-
-            UpstreamMode.VLESS -> {
-                val profile = upstream.vless
-                if (profile != null) {
-                    "VLESS: ${profile.server}:${profile.serverPort}"
-                } else {
-                    "VLESS: не настроен"
-                }
-            }
-
-            UpstreamMode.SOCKS5 -> {
-                val profile = upstream.socks5
-                if (profile != null) {
-                    "SOCKS5: ${profile.server}:${profile.serverPort}"
-                } else {
-                    "SOCKS5: не настроен"
-                }
-            }
+            val cfgState = if (isWarpConfigured) "готов" else "нужен config.json"
+            return "$transport, $cfgState"
         }
 
     val presets: List<RulePreset>
@@ -150,7 +116,7 @@ class SnapperViewModel(
 ) : AndroidViewModel(application) {
 
     private val ruleRepository = RuleRepository.create(application)
-    private val upstreamRepository = UpstreamRepository.create(application)
+    private val warpSettingsRepository = WarpSettingsRepository.create(application)
     private val appCatalogProvider = AppCatalogProvider(application)
     private val traceChecker = TraceChecker()
     private val usqueRegistrar = ProcessUsqueController(application)
@@ -170,7 +136,6 @@ class SnapperViewModel(
     val uiState: StateFlow<SnapperUiState> = _uiState.asStateFlow()
 
     private var appsLoaded = false
-    private var socksFieldsHydrated = false
     private var traceJob: Job? = null
 
     init {
@@ -183,31 +148,8 @@ class SnapperViewModel(
             }
         }
         viewModelScope.launch {
-            upstreamRepository.settings.collect { upstream ->
-                _uiState.update { state ->
-                    val shouldHydrate = !socksFieldsHydrated && upstream.socks5 != null
-                    if (shouldHydrate) {
-                        socksFieldsHydrated = true
-                    }
-                    state.copy(
-                        upstream = upstream,
-                        socksHostInput = if (shouldHydrate) {
-                            upstream.socks5!!.server
-                        } else {
-                            state.socksHostInput
-                        },
-                        socksPortInput = if (shouldHydrate) {
-                            upstream.socks5!!.serverPort.toString()
-                        } else {
-                            state.socksPortInput
-                        },
-                        socksUsernameInput = if (shouldHydrate) {
-                            upstream.socks5!!.username.orEmpty()
-                        } else {
-                            state.socksUsernameInput
-                        },
-                    )
-                }
+            warpSettingsRepository.settings.collect { settings ->
+                _uiState.update { it.copy(warpSettings = settings) }
             }
         }
         viewModelScope.launch {
@@ -232,8 +174,9 @@ class SnapperViewModel(
                         TunnelStatus.Connecting, TunnelStatus.Connected -> state.appliedRules ?: state.rules
                         TunnelStatus.Disconnected, is TunnelStatus.Error -> null
                     }
-                    val nextAppliedUpstream = when (status) {
-                        TunnelStatus.Connecting, TunnelStatus.Connected -> state.appliedUpstream ?: state.upstream
+                    val nextAppliedWarp = when (status) {
+                        TunnelStatus.Connecting, TunnelStatus.Connected ->
+                            state.appliedWarpSettings ?: state.warpSettings
                         TunnelStatus.Disconnected, is TunnelStatus.Error -> null
                     }
                     val nextTrace = if (status == TunnelStatus.Disconnected) {
@@ -244,7 +187,7 @@ class SnapperViewModel(
                     state.copy(
                         tunnelStatus = status,
                         appliedRules = nextAppliedRules,
-                        appliedUpstream = nextAppliedUpstream,
+                        appliedWarpSettings = nextAppliedWarp,
                         traceState = nextTrace,
                     )
                 }
@@ -270,7 +213,7 @@ class SnapperViewModel(
         _uiState.update { state ->
             state.copy(
                 appliedRules = state.rules,
-                appliedUpstream = state.upstream,
+                appliedWarpSettings = state.warpSettings,
                 traceState = TraceUiState.Idle,
             )
         }
@@ -290,7 +233,7 @@ class SnapperViewModel(
         _uiState.update {
             it.copy(
                 appliedRules = it.rules,
-                appliedUpstream = it.upstream,
+                appliedWarpSettings = it.warpSettings,
                 traceState = TraceUiState.Idle,
             )
         }
@@ -298,19 +241,11 @@ class SnapperViewModel(
     }
 
     fun checkTrace() {
-        val state = _uiState.value
-        if (!state.isTunnelActive) return
-        val activeUpstream = state.appliedUpstream ?: state.upstream
-        val (probeHost, probePort) = if (activeUpstream.mode == UpstreamMode.USQUE) {
-            UsqueConfig.DEFAULT_HOST to UsqueConfig.DEFAULT_PORT
-        } else {
-            ConfigBuilder.PROBE_HOST to ConfigBuilder.PROBE_PORT
-        }
-
+        if (!_uiState.value.isTunnelActive) return
         traceJob?.cancel()
         traceJob = viewModelScope.launch {
             _uiState.update { it.copy(traceState = TraceUiState.Checking) }
-            val result = traceChecker.check(host = probeHost, port = probePort)
+            val result = traceChecker.check()
             _uiState.update { current ->
                 val nextTrace = when (result) {
                     is TraceCheckResult.Success -> TraceUiState.Result(result.trace)
@@ -321,113 +256,9 @@ class SnapperViewModel(
         }
     }
 
-    fun selectUpstreamMode(mode: UpstreamMode) {
-        viewModelScope.launch {
-            upstreamRepository.setMode(mode)
-        }
-    }
-
     fun selectUsqueTransport(transport: UsqueTransport) {
         viewModelScope.launch {
-            upstreamRepository.setUsqueTransport(transport)
-        }
-    }
-
-    fun onVlessInputChange(value: String) {
-        _uiState.update { it.copy(vlessInput = value, vlessError = null, vlessMessage = null) }
-    }
-
-    fun saveVlessProfile() {
-        val raw = _uiState.value.vlessInput
-        when (val result = VlessUriParser.parse(raw)) {
-            is VlessUriParser.ParseResult.Valid -> {
-                val profile = result.profile
-                _uiState.update {
-                    it.copy(
-                        vlessInput = "",
-                        vlessError = null,
-                        vlessMessage = "Профиль сохранён: ${profile.server}:${profile.serverPort}",
-                    )
-                }
-                viewModelScope.launch {
-                    upstreamRepository.saveVless(profile, selectMode = true)
-                }
-            }
-
-            is VlessUriParser.ParseResult.Invalid -> {
-                _uiState.update { it.copy(vlessError = result.message, vlessMessage = null) }
-            }
-        }
-    }
-
-    fun clearVlessProfile() {
-        _uiState.update { it.copy(vlessInput = "", vlessError = null, vlessMessage = null) }
-        viewModelScope.launch {
-            upstreamRepository.clearVless()
-        }
-    }
-
-    fun onSocksHostChange(value: String) {
-        _uiState.update { it.copy(socksHostInput = value, socksError = null, socksMessage = null) }
-    }
-
-    fun onSocksPortChange(value: String) {
-        _uiState.update { it.copy(socksPortInput = value, socksError = null, socksMessage = null) }
-    }
-
-    fun onSocksUsernameChange(value: String) {
-        _uiState.update { it.copy(socksUsernameInput = value, socksError = null, socksMessage = null) }
-    }
-
-    fun onSocksPasswordChange(value: String) {
-        _uiState.update { it.copy(socksPasswordInput = value, socksError = null, socksMessage = null) }
-    }
-
-    fun saveSocks5Profile() {
-        val state = _uiState.value
-        val host = state.socksHostInput.trim()
-        if (host.isEmpty() || host.any(Char::isWhitespace)) {
-            _uiState.update { it.copy(socksError = "Укажите корректный адрес сервера (без пробелов)", socksMessage = null) }
-            return
-        }
-        val port = state.socksPortInput.trim().toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            _uiState.update { it.copy(socksError = "Укажите порт от 1 до 65535", socksMessage = null) }
-            return
-        }
-        val username = state.socksUsernameInput.trim().takeIf(String::isNotEmpty)
-        val password = state.socksPasswordInput.takeIf(String::isNotEmpty)
-        val profile = Socks5Profile(
-            server = host,
-            serverPort = port,
-            username = username,
-            password = password,
-        )
-        _uiState.update {
-            it.copy(
-                socksPasswordInput = "",
-                socksError = null,
-                socksMessage = "Профиль сохранён: ${profile.server}:${profile.serverPort}",
-            )
-        }
-        viewModelScope.launch {
-            upstreamRepository.saveSocks5(profile, selectMode = true)
-        }
-    }
-
-    fun clearSocks5Profile() {
-        _uiState.update {
-            it.copy(
-                socksHostInput = "",
-                socksPortInput = "1080",
-                socksUsernameInput = "",
-                socksPasswordInput = "",
-                socksError = null,
-                socksMessage = null,
-            )
-        }
-        viewModelScope.launch {
-            upstreamRepository.clearSocks5()
+            warpSettingsRepository.setUsqueTransport(transport)
         }
     }
 

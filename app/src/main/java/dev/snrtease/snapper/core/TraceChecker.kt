@@ -38,9 +38,8 @@ sealed interface TraceCheckResult {
 }
 
 /**
- * Checks Cloudflare trace output AND downloads >= 100 KiB through the active upstream SOCKS5
- * endpoint (`127.0.0.1:1080` for `usque`, `127.0.0.1:10808` for native `sing-box` outbounds)
- * so ISP cutoffs (e.g. ~24 KiB Cloudflare throttling) are caught immediately.
+ * Checks Cloudflare trace output AND downloads >= 100 KiB through the local `usque` SOCKS5
+ * proxy (`127.0.0.1:1080`) so ISP cutoffs (e.g. ~24 KiB Cloudflare throttling) are caught immediately.
  *
  * Outbound sockets created inside this app process bypass the TUN by default because
  * `SplitTunnelVpnService` calls `addDisallowedApplication(packageName)`.

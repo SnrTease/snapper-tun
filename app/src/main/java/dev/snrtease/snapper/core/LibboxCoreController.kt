@@ -10,9 +10,8 @@ import android.system.OsConstants
 import android.util.Log
 import dev.snrtease.snapper.config.ConfigBuilder
 import dev.snrtease.snapper.data.RuleRepository
-import dev.snrtease.snapper.data.UpstreamMode
-import dev.snrtease.snapper.data.UpstreamRepository
 import dev.snrtease.snapper.data.UsqueTransport
+import dev.snrtease.snapper.data.WarpSettingsRepository
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
@@ -57,16 +56,15 @@ interface LibboxPlatformHost {
 }
 
 /**
- * [CoreController] backed by `sing-box 1.14.13` (`app/libs/libbox.aar`) with selectable upstream:
- * - [UpstreamMode.USQUE]: starts local `libusque.so` on `127.0.0.1:1080` first, then starts `libbox`.
- * - [UpstreamMode.VLESS] / [UpstreamMode.SOCKS5]: native `sing-box` outbound; `libusque.so` is never started.
+ * [CoreController] backed by `sing-box 1.14.13` (`app/libs/libbox.aar`) and local `usque` SOCKS5
+ * bridge (`127.0.0.1:1080`) with selectable `HTTP/3` / `HTTP/2` transport.
  */
 class LibboxCoreController(
     context: Context,
     private val host: LibboxPlatformHost,
     private val usqueController: UsqueController,
     private val ruleRepository: RuleRepository,
-    private val upstreamRepository: UpstreamRepository,
+    private val warpSettingsRepository: WarpSettingsRepository,
 ) : CoreController {
 
     private val appContext = context.applicationContext
@@ -240,20 +238,12 @@ class LibboxCoreController(
         _status.value = TunnelStatus.Connecting
         try {
             val rules = ruleRepository.rules.first()
-            val upstream = upstreamRepository.settings.first()
-            val configJson = ConfigBuilder.build(rules, upstream)
+            val warpSettings = warpSettingsRepository.settings.first()
+            val configJson = ConfigBuilder.build(rules)
 
-            if (upstream.mode == UpstreamMode.USQUE) {
-                usqueController.configureTransport(upstream.usqueTransport)
-                usqueController.start()
-                activeUsqueTransport = upstream.usqueTransport
-            } else {
-                // Native sing-box upstream: never launch libusque.so.
-                if (usqueController.isRunning.value) {
-                    usqueController.stop()
-                }
-                activeUsqueTransport = null
-            }
+            usqueController.configureTransport(warpSettings.usqueTransport)
+            usqueController.start()
+            activeUsqueTransport = warpSettings.usqueTransport
 
             LibboxRuntime.ensureSetup(appContext)
             val server = commandServer ?: Libbox.newCommandServer(serverHandler, platformInterface).also {
@@ -286,23 +276,16 @@ class LibboxCoreController(
         _status.value = TunnelStatus.Connecting
         try {
             val rules = ruleRepository.rules.first()
-            val upstream = upstreamRepository.settings.first()
-            val configJson = ConfigBuilder.build(rules, upstream)
+            val warpSettings = warpSettingsRepository.settings.first()
+            val configJson = ConfigBuilder.build(rules)
 
-            if (upstream.mode == UpstreamMode.USQUE) {
-                val previousTransport = activeUsqueTransport
-                usqueController.configureTransport(upstream.usqueTransport)
-                when {
-                    !usqueController.isRunning.value -> usqueController.start()
-                    previousTransport != upstream.usqueTransport -> usqueController.restart()
-                }
-                activeUsqueTransport = upstream.usqueTransport
-            } else {
-                if (usqueController.isRunning.value) {
-                    usqueController.stop()
-                }
-                activeUsqueTransport = null
+            val previousTransport = activeUsqueTransport
+            usqueController.configureTransport(warpSettings.usqueTransport)
+            when {
+                !usqueController.isRunning.value -> usqueController.start()
+                previousTransport != warpSettings.usqueTransport -> usqueController.restart()
             }
+            activeUsqueTransport = warpSettings.usqueTransport
 
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
