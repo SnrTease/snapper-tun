@@ -2,6 +2,7 @@ package dev.snrtease.snapper.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,6 +36,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -383,6 +385,7 @@ private fun SmartDnsFormCard(
     onOpenCapture: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val sortedDomains = form.domains.sorted()
 
     OutlinedCard(
@@ -511,6 +514,7 @@ private fun SmartDnsFormCard(
                         Row(
                             modifier = Modifier
                                 .background(colors.surfaceVariant)
+                                .clickable { copyTextToClipboard(context, domain) }
                                 .padding(start = 10.dp, end = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

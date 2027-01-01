@@ -1,6 +1,7 @@
 package dev.snrtease.snapper.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +54,7 @@ fun DomainsScreen(
     onOpenSmartDns: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val domains = state.sortedDomains
 
     Scaffold(
@@ -181,6 +184,7 @@ fun DomainsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(colors.surface)
+                                .clickable { copyTextToClipboard(context, domain) }
                                 .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -191,6 +195,14 @@ fun DomainsScreen(
                                 fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.weight(1f),
                             )
+                            IconButton(onClick = { copyTextToClipboard(context, domain) }) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_copy),
+                                    contentDescription = "Скопировать $domain",
+                                    modifier = Modifier.size(19.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
                             IconButton(onClick = { onRemoveDomain(domain) }) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_close),

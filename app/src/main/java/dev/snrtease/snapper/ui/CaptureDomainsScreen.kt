@@ -1,7 +1,12 @@
 package dev.snrtease.snapper.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +36,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -239,10 +245,12 @@ private fun CapturedDomainRow(
     onAdd: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.surface)
+            .clickable { copyTextToClipboard(context, item.domain) }
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -259,10 +267,19 @@ private fun CapturedDomainRow(
                 text = if (item.isAlreadyAdded) {
                     "Обращений: ${item.hitCount} · уже в списке"
                 } else {
-                    "Обращений: ${item.hitCount}"
+                    "Обращений: ${item.hitCount} · нажмите, чтобы скопировать"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (item.isAlreadyAdded) colors.primary else colors.onSurfaceVariant,
+            )
+        }
+
+        IconButton(onClick = { copyTextToClipboard(context, item.domain) }) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_copy),
+                contentDescription = "Скопировать ${item.domain}",
+                modifier = Modifier.size(19.dp),
+                tint = colors.onSurfaceVariant,
             )
         }
 
@@ -271,7 +288,7 @@ private fun CapturedDomainRow(
                 text = "Добавлен",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.primary,
-                modifier = Modifier.padding(horizontal = 12.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
         } else {
             IconButton(onClick = onAdd) {
@@ -284,4 +301,10 @@ private fun CapturedDomainRow(
             }
         }
     }
+}
+
+internal fun copyTextToClipboard(context: Context, value: String) {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("domain", value))
+    Toast.makeText(context, "Скопировано: $value", Toast.LENGTH_SHORT).show()
 }
