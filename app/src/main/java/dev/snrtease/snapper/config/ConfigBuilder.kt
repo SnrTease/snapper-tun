@@ -1,6 +1,7 @@
 package dev.snrtease.snapper.config
 
 import dev.snrtease.snapper.data.RoutingRules
+import dev.snrtease.snapper.data.SmartDnsProfile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -12,14 +13,17 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * Generates `sing-box 1.14.13` JSON configuration from [RoutingRules].
+ * Generates `sing-box 1.14.13` JSON configuration from [RoutingRules] and optional
+ * targeted [SmartDnsProfile] entries.
  *
  * Strictly follows `ARCHITECTURE.md`:
  * - Uses rule action `"sniff"` instead of deprecated `inbound.sniff`.
  * - Uses rule action `"hijack-dns"` instead of deprecated `dns` outbound.
  * - Keeps `package_name` strictly inside `route.rules` (never in `dns.rules`).
- * - Omits domain/package rules when their input lists are empty (never emits empty `[]`).
- * - Routes selected traffic strictly to local `usque` SOCKS5 bridge (`127.0.0.1:1080`).
+ * - Omits domain/package/Smart DNS rules when their input lists are empty (never emits empty `[]`).
+ * - Routes selected WARP traffic strictly to local `usque` SOCKS5 bridge (`127.0.0.1:1080`).
+ * - Places active Smart DNS `dns.rules` before `dns-remote`, and Smart DNS `route.rules`
+ *   (`outbound: "direct"`) before `warp` rules so Smart DNS bypasses WARP cleanly.
  */
 object ConfigBuilder {
 
@@ -39,12 +43,23 @@ object ConfigBuilder {
         prettyPrint = true
     }
 
-    fun build(rules: RoutingRules): String {
-        val configObject = buildJsonObject(rules)
+    private data class ResolvedSmartDns(
+        val tag: String,
+        val endpoint: SmartDnsParser.ParsedEndpoint,
+        val domains: Set<String>,
+    )
+
+    fun build(rules: RoutingRules): String = build(rules, emptyList())
+
+    fun build(rules: RoutingRules, smartDnsProfiles: List<SmartDnsProfile>): String {
+        val configObject = buildJsonObject(rules, smartDnsProfiles)
         return prettyJson.encodeToString(JsonObject.serializer(), configObject)
     }
 
-    internal fun buildJsonObject(rules: RoutingRules): JsonObject {
+    internal fun buildJsonObject(
+        rules: RoutingRules,
+        smartDnsProfiles: List<SmartDnsProfile> = emptyList(),
+    ): JsonObject {
         val packages = rules.selectedPackages
             .map(String::trim)
             .filter(String::isNotEmpty)
@@ -53,6 +68,10 @@ object ConfigBuilder {
         val domains = rules.customDomains
             .mapNotNull { DomainNormalizer.normalize(it) }
             .toSortedSet()
+
+        val activeSmartDns = resolveActiveSmartDns(smartDnsProfiles)
+        val smartDnsDomains = activeSmartDns
+            .flatMapTo(sortedSetOf()) { it.domains }
 
         // TODO(sing-box-1.14.13): Handle `rules.blockIpv6` only after verifying the exact
         // non-deprecated syntax against a real `sing-box 1.14.13` binary via `sing-box check`.
@@ -74,12 +93,41 @@ object ConfigBuilder {
                         put("server", DNS_REMOTE_SERVER)
                         put("detour", TAG_OUTBOUND_WARP)
                     }
-                }
-                if (domains.isNotEmpty()) {
-                    putJsonArray("rules") {
+                    for (entry in activeSmartDns) {
                         addJsonObject {
-                            put("domain_suffix", buildStringArray(domains))
-                            put("server", TAG_DNS_REMOTE)
+                            put("tag", entry.tag)
+                            when (val ep = entry.endpoint) {
+                                is SmartDnsParser.ParsedEndpoint.Dot -> {
+                                    put("type", "tls")
+                                    put("server", ep.host)
+                                    put("server_port", ep.port)
+                                }
+
+                                is SmartDnsParser.ParsedEndpoint.Doh -> {
+                                    put("type", "https")
+                                    put("server", ep.host)
+                                    put("server_port", ep.port)
+                                    put("path", ep.path)
+                                }
+                            }
+                            put("domain_resolver", TAG_DNS_LOCAL)
+                            put("detour", TAG_OUTBOUND_DIRECT)
+                        }
+                    }
+                }
+                if (activeSmartDns.isNotEmpty() || domains.isNotEmpty()) {
+                    putJsonArray("rules") {
+                        for (entry in activeSmartDns) {
+                            addJsonObject {
+                                put("domain_suffix", buildStringArray(entry.domains))
+                                put("server", entry.tag)
+                            }
+                        }
+                        if (domains.isNotEmpty()) {
+                            addJsonObject {
+                                put("domain_suffix", buildStringArray(domains))
+                                put("server", TAG_DNS_REMOTE)
+                            }
                         }
                     }
                 }
@@ -122,6 +170,14 @@ object ConfigBuilder {
                         put("protocol", "dns")
                         put("action", "hijack-dns")
                     }
+                    if (smartDnsDomains.isNotEmpty()) {
+                        // Smart DNS domains must stay on `direct` ahead of `warp` package/domain rules.
+                        addJsonObject {
+                            put("domain_suffix", buildStringArray(smartDnsDomains))
+                            put("action", "route")
+                            put("outbound", TAG_OUTBOUND_DIRECT)
+                        }
+                    }
                     if (packages.isNotEmpty()) {
                         addJsonObject {
                             put("package_name", buildStringArray(packages))
@@ -141,6 +197,35 @@ object ConfigBuilder {
                 put("default_domain_resolver", TAG_DNS_LOCAL)
             }
         }
+    }
+
+    private fun resolveActiveSmartDns(profiles: List<SmartDnsProfile>): List<ResolvedSmartDns> {
+        val seenTags = mutableSetOf<String>()
+        return profiles
+            .asSequence()
+            .filter { it.enabled }
+            .mapNotNull { profile ->
+                val parsed = SmartDnsParser.parse(profile.protocol, profile.server)
+                    as? SmartDnsParser.ParseResult.Valid ?: return@mapNotNull null
+                val normalizedDomains = profile.domains
+                    .mapNotNull { DomainNormalizer.normalize(it) }
+                    .toSortedSet()
+                if (normalizedDomains.isEmpty()) return@mapNotNull null
+                val baseTag = profile.serverTag()
+                var tag = baseTag
+                var suffix = 2
+                while (!seenTags.add(tag)) {
+                    tag = "$baseTag-$suffix"
+                    suffix++
+                }
+                ResolvedSmartDns(
+                    tag = tag,
+                    endpoint = parsed.endpoint,
+                    domains = normalizedDomains,
+                )
+            }
+            .sortedBy { it.tag }
+            .toList()
     }
 
     private fun buildStringArray(values: Collection<String>) = buildJsonArray {

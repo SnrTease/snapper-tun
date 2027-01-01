@@ -49,6 +49,7 @@ fun DomainsScreen(
     onRemoveDomain: (String) -> Unit,
     onApplyPreset: (RulePreset) -> Unit,
     onOpenCapture: () -> Unit,
+    onOpenSmartDns: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val domains = state.sortedDomains
@@ -143,7 +144,15 @@ fun DomainsScreen(
                         OutlinedButton(onClick = onOpenCapture) {
                             Text("Поймать домены")
                         }
+                        OutlinedButton(onClick = onOpenSmartDns) {
+                            Text("Smart DNS")
+                        }
                     }
+                    Text(
+                        text = "Brawl Stars: обход геоблока Supercell — через Smart DNS, а не через WARP.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
                 }
             }
 

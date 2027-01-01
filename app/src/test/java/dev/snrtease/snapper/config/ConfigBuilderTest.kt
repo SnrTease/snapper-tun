@@ -1,6 +1,8 @@
 package dev.snrtease.snapper.config
 
 import dev.snrtease.snapper.data.RoutingRules
+import dev.snrtease.snapper.data.SmartDnsProfile
+import dev.snrtease.snapper.data.SmartDnsProtocol
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -142,6 +144,161 @@ class ConfigBuilderTest {
         assertEquals("sniff", routeRules[0].jsonObject.getValue("action").jsonPrimitive.content)
         assertEquals("dns", routeRules[1].jsonObject.getValue("protocol").jsonPrimitive.content)
         assertEquals("hijack-dns", routeRules[1].jsonObject.getValue("action").jsonPrimitive.content)
+    }
+
+    @Test
+    fun ignoresDisabledInvalidAndEmptyDomainSmartDnsProfilesIdentically() {
+        val rules = RoutingRules(
+            selectedPackages = setOf("com.google.android.youtube"),
+            customDomains = setOf("youtube.com"),
+        )
+        val profiles = listOf(
+            SmartDnsProfile(
+                id = "off",
+                name = "Disabled",
+                protocol = SmartDnsProtocol.DOT,
+                server = "dns.example.org",
+                domains = setOf("game.example.org"),
+                enabled = false,
+            ),
+            SmartDnsProfile(
+                id = "empty",
+                name = "No domains",
+                protocol = SmartDnsProtocol.DOH,
+                server = "https://doh.example.org/dns-query",
+                domains = emptySet(),
+                enabled = true,
+            ),
+            SmartDnsProfile(
+                id = "bad",
+                name = "Bad http",
+                protocol = SmartDnsProtocol.DOH,
+                server = "http://doh.example.org/dns-query",
+                domains = setOf("game.example.org"),
+                enabled = true,
+            ),
+        )
+
+        assertEquals(ConfigBuilder.build(rules), ConfigBuilder.build(rules, profiles))
+    }
+
+    @Test
+    fun buildsConfigWithDotAndDohSmartDnsPrioritizedBeforeWarp() {
+        val rules = RoutingRules(
+            selectedPackages = setOf("com.supercell.brawlstars", "com.google.android.youtube"),
+            customDomains = setOf("youtube.com", "overlap.example.org"),
+        )
+        val profiles = listOf(
+            SmartDnsProfile(
+                id = "geo-dot",
+                name = "Geo DoT",
+                protocol = SmartDnsProtocol.DOT,
+                server = "tls://dot.example.org:8853",
+                domains = setOf("overlap.example.org", "www.game.example.org"),
+                enabled = true,
+            ),
+            SmartDnsProfile(
+                id = "geo-doh",
+                name = "Geo DoH",
+                protocol = SmartDnsProtocol.DOH,
+                server = "https://doh.example.org:8443/custom-query",
+                domains = setOf("auth.example.org"),
+                enabled = true,
+            ),
+        )
+
+        val root = Json.parseToJsonElement(ConfigBuilder.build(rules, profiles)).jsonObject
+        assertNoEmptyArrays(root, "$")
+
+        val dns = root.getValue("dns").jsonObject
+        val dnsServers = dns.getValue("servers").jsonArray
+        assertEquals(4, dnsServers.size)
+        val dohServer = dnsServers[2].jsonObject
+        assertEquals("smart-dns-geo-doh", dohServer.getValue("tag").jsonPrimitive.content)
+        assertEquals("https", dohServer.getValue("type").jsonPrimitive.content)
+        assertEquals("doh.example.org", dohServer.getValue("server").jsonPrimitive.content)
+        assertEquals(8443, dohServer.getValue("server_port").jsonPrimitive.int)
+        assertEquals("/custom-query", dohServer.getValue("path").jsonPrimitive.content)
+        assertEquals("dns-local", dohServer.getValue("domain_resolver").jsonPrimitive.content)
+        assertEquals("direct", dohServer.getValue("detour").jsonPrimitive.content)
+
+        val dotServer = dnsServers[3].jsonObject
+        assertEquals("smart-dns-geo-dot", dotServer.getValue("tag").jsonPrimitive.content)
+        assertEquals("tls", dotServer.getValue("type").jsonPrimitive.content)
+        assertEquals("dot.example.org", dotServer.getValue("server").jsonPrimitive.content)
+        assertEquals(8853, dotServer.getValue("server_port").jsonPrimitive.int)
+        assertEquals("dns-local", dotServer.getValue("domain_resolver").jsonPrimitive.content)
+        assertEquals("direct", dotServer.getValue("detour").jsonPrimitive.content)
+
+        val dnsRules = dns.getValue("rules").jsonArray
+        assertEquals(3, dnsRules.size)
+        dnsRules.forEach { rule ->
+            assertFalse("package_name must not appear in dns.rules", "package_name" in rule.jsonObject)
+        }
+        assertEquals("smart-dns-geo-doh", dnsRules[0].jsonObject.getValue("server").jsonPrimitive.content)
+        assertEquals(listOf("auth.example.org"), dnsRules[0].jsonObject.getValue("domain_suffix").stringList())
+        assertEquals("smart-dns-geo-dot", dnsRules[1].jsonObject.getValue("server").jsonPrimitive.content)
+        assertEquals(
+            listOf("game.example.org", "overlap.example.org"),
+            dnsRules[1].jsonObject.getValue("domain_suffix").stringList(),
+        )
+        assertEquals("dns-remote", dnsRules[2].jsonObject.getValue("server").jsonPrimitive.content)
+
+        val routeRules = root.getValue("route").jsonObject.getValue("rules").jsonArray
+        assertEquals(5, routeRules.size)
+        assertEquals("sniff", routeRules[0].jsonObject.getValue("action").jsonPrimitive.content)
+        assertEquals("hijack-dns", routeRules[1].jsonObject.getValue("action").jsonPrimitive.content)
+
+        // Smart DNS domains must appear as direct BEFORE warp package/domain rules.
+        val smartDirectRule = routeRules[2].jsonObject
+        assertEquals(
+            listOf("auth.example.org", "game.example.org", "overlap.example.org"),
+            smartDirectRule.getValue("domain_suffix").stringList(),
+        )
+        assertEquals("route", smartDirectRule.getValue("action").jsonPrimitive.content)
+        assertEquals("direct", smartDirectRule.getValue("outbound").jsonPrimitive.content)
+
+        assertEquals("warp", routeRules[3].jsonObject.getValue("outbound").jsonPrimitive.content)
+        assertEquals("warp", routeRules[4].jsonObject.getValue("outbound").jsonPrimitive.content)
+    }
+
+    @Test
+    fun buildsSmartDnsOnlyWithoutWarpRules() {
+        val rules = RoutingRules(selectedPackages = emptySet(), customDomains = emptySet())
+        val profiles = listOf(
+            SmartDnsProfile(
+                id = "dup",
+                name = "One",
+                protocol = SmartDnsProtocol.DOT,
+                server = "dot1.example.org",
+                domains = setOf("a.example.org"),
+                enabled = true,
+            ),
+            SmartDnsProfile(
+                id = "dup",
+                name = "Two",
+                protocol = SmartDnsProtocol.DOT,
+                server = "dot2.example.org",
+                domains = setOf("b.example.org"),
+                enabled = true,
+            ),
+        )
+
+        val root = Json.parseToJsonElement(ConfigBuilder.build(rules, profiles)).jsonObject
+        assertNoEmptyArrays(root, "$")
+
+        val dnsRules = root.getValue("dns").jsonObject.getValue("rules").jsonArray
+        assertEquals(2, dnsRules.size)
+        assertEquals("smart-dns-dup", dnsRules[0].jsonObject.getValue("server").jsonPrimitive.content)
+        assertEquals("smart-dns-dup-2", dnsRules[1].jsonObject.getValue("server").jsonPrimitive.content)
+
+        val routeRules = root.getValue("route").jsonObject.getValue("rules").jsonArray
+        assertEquals(3, routeRules.size)
+        assertEquals("direct", routeRules[2].jsonObject.getValue("outbound").jsonPrimitive.content)
+        assertEquals(
+            listOf("a.example.org", "b.example.org"),
+            routeRules[2].jsonObject.getValue("domain_suffix").stringList(),
+        )
     }
 
     private fun assertCommonSectionsAndConstraints(root: JsonObject) {

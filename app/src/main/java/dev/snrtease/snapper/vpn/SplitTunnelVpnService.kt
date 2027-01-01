@@ -23,6 +23,7 @@ import dev.snrtease.snapper.core.LibboxPlatformHost
 import dev.snrtease.snapper.core.ProcessUsqueController
 import dev.snrtease.snapper.core.TunnelStatus
 import dev.snrtease.snapper.data.RuleRepository
+import dev.snrtease.snapper.data.SmartDnsRepository
 import dev.snrtease.snapper.data.WarpSettingsRepository
 import dev.snrtease.snapper.ui.QuickSettingsTileService
 import io.nekohasekai.libbox.Libbox
@@ -75,6 +76,7 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
             usqueController = usqueController,
             ruleRepository = RuleRepository.create(this),
             warpSettingsRepository = WarpSettingsRepository.create(this),
+            smartDnsRepository = SmartDnsRepository.create(this),
         )
     }
 

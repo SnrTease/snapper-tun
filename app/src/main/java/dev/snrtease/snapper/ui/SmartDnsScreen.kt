@@ -1,0 +1,571 @@
+package dev.snrtease.snapper.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.snrtease.snapper.R
+import dev.snrtease.snapper.core.SmartDnsCheckResult
+import dev.snrtease.snapper.data.SmartDnsProfile
+import dev.snrtease.snapper.data.SmartDnsProtocol
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SmartDnsScreen(
+    state: SnapperUiState,
+    onBack: () -> Unit,
+    onReloadConfig: () -> Unit,
+    onStartAddProfile: () -> Unit,
+    onEditProfile: (SmartDnsProfile) -> Unit,
+    onCancelEdit: () -> Unit,
+    onToggleProfileEnabled: (String) -> Unit,
+    onDeleteProfile: (String) -> Unit,
+    onCheckProfile: (SmartDnsProfile) -> Unit,
+    onOpenCaptureForProfile: (String?) -> Unit,
+    onFormNameChange: (String) -> Unit,
+    onFormProtocolChange: (SmartDnsProtocol) -> Unit,
+    onFormServerChange: (String) -> Unit,
+    onFormNoteChange: (String) -> Unit,
+    onFormDomainInputChange: (String) -> Unit,
+    onFormAddDomain: () -> Unit,
+    onFormRemoveDomain: (String) -> Unit,
+    onSaveForm: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val border = BorderStroke(1.dp, colors.outlineVariant)
+    val form = state.smartDnsForm
+
+    Scaffold(
+        containerColor = colors.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Smart DNS",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_arrow_back),
+                            contentDescription = "Назад",
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.surface,
+                    titleContentColor = colors.onSurface,
+                    navigationIconContentColor = colors.onSurface,
+                ),
+            )
+        },
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Privacy notice
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = border,
+                colors = CardDefaults.outlinedCardColors(containerColor = colors.surfaceVariant),
+            ) {
+                Text(
+                    text = "Сторонний DNS видит домены запросов и применяется только к выбранным доменам (не ко всему телефону).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(14.dp),
+                )
+            }
+
+            if (state.hasPendingChanges) {
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, colors.primary),
+                    colors = CardDefaults.outlinedCardColors(containerColor = colors.surfaceVariant),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Списки изменены",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(onClick = onReloadConfig) {
+                            Text("Применить изменения", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            if (!form.isOpen) {
+                Button(
+                    onClick = onStartAddProfile,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("+ Добавить профиль")
+                }
+            } else {
+                SmartDnsFormCard(
+                    form = form,
+                    onNameChange = onFormNameChange,
+                    onProtocolChange = onFormProtocolChange,
+                    onServerChange = onFormServerChange,
+                    onNoteChange = onFormNoteChange,
+                    onDomainInputChange = onFormDomainInputChange,
+                    onAddDomain = onFormAddDomain,
+                    onRemoveDomain = onFormRemoveDomain,
+                    onSave = onSaveForm,
+                    onCancel = onCancelEdit,
+                    onOpenCapture = { onOpenCaptureForProfile(form.editingId) },
+                )
+            }
+
+            if (state.smartDnsProfiles.isEmpty() && !form.isOpen) {
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = border,
+                    colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Профилей пока нет",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "Для обхода геоблока (например, Brawl Stars) добавьте свой DoT или DoH-сервер и нужные домены вручную или через «Поймать домены».",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                for (profile in state.smartDnsProfiles) {
+                    SmartDnsProfileCard(
+                        profile = profile,
+                        checkState = state.smartDnsCheckStates[profile.id] ?: SmartDnsCheckUiState.Idle,
+                        border = border,
+                        onToggleEnabled = { onToggleProfileEnabled(profile.id) },
+                        onCheck = { onCheckProfile(profile) },
+                        onEdit = { onEditProfile(profile) },
+                        onDelete = { onDeleteProfile(profile.id) },
+                        onCapture = { onOpenCaptureForProfile(profile.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartDnsProfileCard(
+    profile: SmartDnsProfile,
+    checkState: SmartDnsCheckUiState,
+    border: BorderStroke,
+    onToggleEnabled: () -> Unit,
+    onCheck: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onCapture: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val protocolLabel = when (profile.protocol) {
+        SmartDnsProtocol.DOT -> "DoT"
+        SmartDnsProtocol.DOH -> "DoH"
+    }
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = border,
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "$protocolLabel · ${profile.server}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (profile.domains.isEmpty()) {
+                            "Домены не заданы (неактивен в конфиге)"
+                        } else {
+                            "Доменов: ${profile.domains.size}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (profile.domains.isEmpty()) colors.error else colors.onSurfaceVariant,
+                    )
+                    if (profile.note.isNotBlank()) {
+                        Text(
+                            text = profile.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = profile.enabled,
+                    onCheckedChange = { onToggleEnabled() },
+                )
+            }
+
+            when (checkState) {
+                SmartDnsCheckUiState.Idle -> Unit
+                SmartDnsCheckUiState.Checking -> {
+                    Text(
+                        text = "Проверка DNS…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                is SmartDnsCheckUiState.Done -> {
+                    when (val result = checkState.result) {
+                        is SmartDnsCheckResult.Alive -> {
+                            Text(
+                                text = "жив · ${result.latencyMs} мс (${result.rcodeName})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.primary,
+                            )
+                        }
+
+                        SmartDnsCheckResult.Timeout -> {
+                            Text(
+                                text = "таймаут",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+
+                        is SmartDnsCheckResult.TlsError -> {
+                            Text(
+                                text = "ошибка TLS: ${result.message}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+
+                        is SmartDnsCheckResult.Error -> {
+                            Text(
+                                text = "ошибка: ${result.message}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.error,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onCheck,
+                    enabled = checkState != SmartDnsCheckUiState.Checking,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("Проверить", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onEdit,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("Изм.", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onCapture,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text("Захват", maxLines = 1, softWrap = false)
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_close),
+                        contentDescription = "Удалить ${profile.name}",
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SmartDnsFormCard(
+    form: SmartDnsFormState,
+    onNameChange: (String) -> Unit,
+    onProtocolChange: (SmartDnsProtocol) -> Unit,
+    onServerChange: (String) -> Unit,
+    onNoteChange: (String) -> Unit,
+    onDomainInputChange: (String) -> Unit,
+    onAddDomain: () -> Unit,
+    onRemoveDomain: (String) -> Unit,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    onOpenCapture: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val sortedDomains = form.domains.sorted()
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, colors.primary),
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = if (form.editingId == null) "Новый профиль Smart DNS" else "Редактирование профиля",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+
+            OutlinedTextField(
+                value = form.name,
+                onValueChange = onNameChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Название") },
+                placeholder = { Text("Мой Smart DNS") },
+                singleLine = true,
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = form.protocol == SmartDnsProtocol.DOT,
+                    onClick = { onProtocolChange(SmartDnsProtocol.DOT) },
+                    label = { Text("DoT (853)") },
+                )
+                FilterChip(
+                    selected = form.protocol == SmartDnsProtocol.DOH,
+                    onClick = { onProtocolChange(SmartDnsProtocol.DOH) },
+                    label = { Text("DoH (HTTPS)") },
+                )
+            }
+
+            OutlinedTextField(
+                value = form.server,
+                onValueChange = onServerChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = {
+                    Text(if (form.protocol == SmartDnsProtocol.DOT) "Хост DoT" else "URL DoH (https://...)")
+                },
+                placeholder = {
+                    Text(
+                        if (form.protocol == SmartDnsProtocol.DOT) {
+                            "dot.example.com"
+                        } else {
+                            "https://dns.example.com/dns-query"
+                        },
+                    )
+                },
+                singleLine = true,
+                isError = form.serverError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            if (form.serverError != null) {
+                Text(
+                    text = form.serverError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+
+            OutlinedTextField(
+                value = form.note,
+                onValueChange = onNoteChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Заметка (необязательно)") },
+                singleLine = true,
+            )
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            Text(
+                text = "Домены для этого Smart DNS",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = form.domainInput,
+                    onValueChange = onDomainInputChange,
+                    modifier = Modifier.weight(1f),
+                    label = { Text("Домен") },
+                    placeholder = { Text("example.com") },
+                    singleLine = true,
+                    isError = form.domainError != null,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onAddDomain() }),
+                )
+                OutlinedButton(onClick = onAddDomain) {
+                    Text("Добавить", maxLines = 1, softWrap = false)
+                }
+            }
+            if (form.domainError != null) {
+                Text(
+                    text = form.domainError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+
+            if (sortedDomains.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (domain in sortedDomains) {
+                        Row(
+                            modifier = Modifier
+                                .background(colors.surfaceVariant)
+                                .padding(start = 10.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = domain,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            IconButton(
+                                onClick = { onRemoveDomain(domain) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_close),
+                                    contentDescription = "Удалить $domain",
+                                    modifier = Modifier.size(14.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (form.editingId != null) {
+                OutlinedButton(
+                    onClick = onOpenCapture,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Поймать домены для этого профиля")
+                }
+            }
+
+            if (form.formError != null) {
+                Text(
+                    text = form.formError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onSave,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Сохранить")
+                }
+                OutlinedButton(onClick = onCancel) {
+                    Text("Отмена")
+                }
+            }
+        }
+    }
+}

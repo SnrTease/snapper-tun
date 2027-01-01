@@ -13,10 +13,13 @@ import dev.snrtease.snapper.config.DomainNormalizer.NormalizationResult
 import dev.snrtease.snapper.config.DomainNormalizer.RejectionReason
 import dev.snrtease.snapper.config.Presets
 import dev.snrtease.snapper.config.RulePreset
+import dev.snrtease.snapper.config.SmartDnsParser
 import dev.snrtease.snapper.core.CapturedDomain
 import dev.snrtease.snapper.core.DomainCaptureBuffer
 import dev.snrtease.snapper.core.LibboxLogStreamSource
 import dev.snrtease.snapper.core.ProcessUsqueController
+import dev.snrtease.snapper.core.SmartDnsCheckResult
+import dev.snrtease.snapper.core.SmartDnsChecker
 import dev.snrtease.snapper.core.TraceCheckResult
 import dev.snrtease.snapper.core.TraceChecker
 import dev.snrtease.snapper.core.TraceResult
@@ -25,9 +28,13 @@ import dev.snrtease.snapper.data.AppCatalogProvider
 import dev.snrtease.snapper.data.AppEntry
 import dev.snrtease.snapper.data.RoutingRules
 import dev.snrtease.snapper.data.RuleRepository
+import dev.snrtease.snapper.data.SmartDnsProfile
+import dev.snrtease.snapper.data.SmartDnsProtocol
+import dev.snrtease.snapper.data.SmartDnsRepository
 import dev.snrtease.snapper.data.UsqueTransport
 import dev.snrtease.snapper.data.WarpSettings
 import dev.snrtease.snapper.data.WarpSettingsRepository
+import java.util.UUID
 import dev.snrtease.snapper.vpn.SplitTunnelVpnService
 import dev.snrtease.snapper.vpn.VpnStateHolder
 import kotlinx.coroutines.Job
@@ -40,10 +47,32 @@ import kotlinx.coroutines.launch
 enum class SnapperScreen {
     Home,
     Warp,
+    SmartDns,
     Apps,
     Domains,
     Capture,
 }
+
+sealed interface SmartDnsCheckUiState {
+    data object Idle : SmartDnsCheckUiState
+    data object Checking : SmartDnsCheckUiState
+    data class Done(val result: SmartDnsCheckResult) : SmartDnsCheckUiState
+}
+
+data class SmartDnsFormState(
+    val isOpen: Boolean = false,
+    val editingId: String? = null,
+    val name: String = "",
+    val protocol: SmartDnsProtocol = SmartDnsProtocol.DOT,
+    val server: String = "",
+    val note: String = "",
+    val domains: Set<String> = emptySet(),
+    val domainInput: String = "",
+    val serverError: String? = null,
+    val domainError: String? = null,
+    val formError: String? = null,
+    val enabled: Boolean = true,
+)
 
 sealed interface TraceUiState {
     data object Idle : TraceUiState
@@ -59,6 +88,11 @@ data class SnapperUiState(
     val appliedRules: RoutingRules? = null,
     val warpSettings: WarpSettings = WarpSettings(),
     val appliedWarpSettings: WarpSettings? = null,
+    val smartDnsProfiles: List<SmartDnsProfile> = emptyList(),
+    val appliedSmartDnsProfiles: List<SmartDnsProfile>? = null,
+    val smartDnsCheckStates: Map<String, SmartDnsCheckUiState> = emptyMap(),
+    val smartDnsForm: SmartDnsFormState = SmartDnsFormState(),
+    val captureTargetSmartDnsId: String? = null,
     val traceState: TraceUiState = TraceUiState.Idle,
     val apps: List<AppEntry> = emptyList(),
     val isLoadingApps: Boolean = false,
@@ -85,7 +119,19 @@ data class SnapperUiState(
     val hasPendingChanges: Boolean
         get() = isTunnelActive &&
             ((appliedRules != null && rules != appliedRules) ||
-                (appliedWarpSettings != null && warpSettings != appliedWarpSettings))
+                (appliedWarpSettings != null && warpSettings != appliedWarpSettings) ||
+                (appliedSmartDnsProfiles != null && smartDnsProfiles != appliedSmartDnsProfiles))
+
+    val smartDnsSummary: String
+        get() {
+            val total = smartDnsProfiles.size
+            val active = smartDnsProfiles.count { it.enabled && it.domains.isNotEmpty() }
+            return when {
+                total == 0 -> "Не настроен"
+                active == 0 -> "Активных: 0 из $total"
+                else -> "Активных: $active из $total"
+            }
+        }
 
     val warpSummary: String
         get() {
@@ -120,8 +166,10 @@ class SnapperViewModel(
 
     private val ruleRepository = RuleRepository.create(application)
     private val warpSettingsRepository = WarpSettingsRepository.create(application)
+    private val smartDnsRepository = SmartDnsRepository.create(application)
     private val appCatalogProvider = AppCatalogProvider(application)
     private val traceChecker = TraceChecker()
+    private val smartDnsChecker = SmartDnsChecker()
     private val usqueRegistrar = ProcessUsqueController(application)
     private val logStreamSource = LibboxLogStreamSource(application)
     private val domainCaptureBuffer = DomainCaptureBuffer(
@@ -145,9 +193,29 @@ class SnapperViewModel(
     init {
         viewModelScope.launch {
             ruleRepository.rules.collect { rules ->
-                domainCaptureBuffer.updateCustomDomains(rules.customDomains)
                 _uiState.update { state ->
+                    if (state.captureTargetSmartDnsId == null) {
+                        domainCaptureBuffer.updateCustomDomains(rules.customDomains)
+                    }
                     state.copy(rules = rules)
+                }
+            }
+        }
+        viewModelScope.launch {
+            smartDnsRepository.profiles.collect { profiles ->
+                _uiState.update { state ->
+                    val targetId = state.captureTargetSmartDnsId
+                    val targetProfile = targetId?.let { id -> profiles.firstOrNull { it.id == id } }
+                    val validTargetId = targetProfile?.id
+                    if (targetProfile != null) {
+                        domainCaptureBuffer.updateCustomDomains(targetProfile.domains)
+                    } else if (targetId != null) {
+                        domainCaptureBuffer.updateCustomDomains(state.rules.customDomains)
+                    }
+                    state.copy(
+                        smartDnsProfiles = profiles,
+                        captureTargetSmartDnsId = validTargetId,
+                    )
                 }
             }
         }
@@ -192,6 +260,11 @@ class SnapperViewModel(
                             state.appliedWarpSettings ?: state.warpSettings
                         TunnelStatus.Disconnected, is TunnelStatus.Error -> null
                     }
+                    val nextAppliedSmartDns = when (status) {
+                        TunnelStatus.Connecting, TunnelStatus.Connected ->
+                            state.appliedSmartDnsProfiles ?: state.smartDnsProfiles
+                        TunnelStatus.Disconnected, is TunnelStatus.Error -> null
+                    }
                     val nextTrace = if (status == TunnelStatus.Disconnected) {
                         TraceUiState.Idle
                     } else {
@@ -201,6 +274,7 @@ class SnapperViewModel(
                         tunnelStatus = status,
                         appliedRules = nextAppliedRules,
                         appliedWarpSettings = nextAppliedWarp,
+                        appliedSmartDnsProfiles = nextAppliedSmartDns,
                         traceState = nextTrace,
                     )
                 }
@@ -227,6 +301,7 @@ class SnapperViewModel(
             state.copy(
                 appliedRules = state.rules,
                 appliedWarpSettings = state.warpSettings,
+                appliedSmartDnsProfiles = state.smartDnsProfiles,
                 traceState = TraceUiState.Idle,
             )
         }
@@ -247,6 +322,7 @@ class SnapperViewModel(
             it.copy(
                 appliedRules = it.rules,
                 appliedWarpSettings = it.warpSettings,
+                appliedSmartDnsProfiles = it.smartDnsProfiles,
                 traceState = TraceUiState.Idle,
             )
         }
@@ -431,9 +507,205 @@ class SnapperViewModel(
         domainCaptureBuffer.stop()
     }
 
+    fun openCaptureForSmartDns(profileId: String?) {
+        selectCaptureTarget(profileId)
+        navigateTo(SnapperScreen.Capture)
+    }
+
+    fun selectCaptureTarget(profileId: String?) {
+        _uiState.update { state ->
+            val target = profileId?.let { id -> state.smartDnsProfiles.firstOrNull { it.id == id } }
+            val existingDomains = target?.domains ?: state.rules.customDomains
+            domainCaptureBuffer.updateCustomDomains(existingDomains)
+            state.copy(captureTargetSmartDnsId = target?.id)
+        }
+    }
+
     fun addCapturedDomain(domain: String) {
+        val targetId = _uiState.value.captureTargetSmartDnsId
         viewModelScope.launch {
-            ruleRepository.addDomain(domain)
+            if (targetId != null) {
+                smartDnsRepository.addDomain(targetId, domain)
+            } else {
+                ruleRepository.addDomain(domain)
+            }
+        }
+    }
+
+    fun startAddSmartDnsProfile() {
+        _uiState.update { it.copy(smartDnsForm = SmartDnsFormState(isOpen = true)) }
+    }
+
+    fun editSmartDnsProfile(profile: SmartDnsProfile) {
+        _uiState.update {
+            it.copy(
+                smartDnsForm = SmartDnsFormState(
+                    isOpen = true,
+                    editingId = profile.id,
+                    name = profile.name,
+                    protocol = profile.protocol,
+                    server = profile.server,
+                    note = profile.note,
+                    domains = profile.domains,
+                    enabled = profile.enabled,
+                ),
+            )
+        }
+    }
+
+    fun cancelSmartDnsForm() {
+        _uiState.update { it.copy(smartDnsForm = SmartDnsFormState()) }
+    }
+
+    fun onSmartDnsFormNameChange(value: String) {
+        _uiState.update { it.copy(smartDnsForm = it.smartDnsForm.copy(name = value, formError = null)) }
+    }
+
+    fun onSmartDnsFormProtocolChange(protocol: SmartDnsProtocol) {
+        _uiState.update {
+            it.copy(smartDnsForm = it.smartDnsForm.copy(protocol = protocol, serverError = null))
+        }
+    }
+
+    fun onSmartDnsFormServerChange(value: String) {
+        _uiState.update {
+            it.copy(smartDnsForm = it.smartDnsForm.copy(server = value, serverError = null))
+        }
+    }
+
+    fun onSmartDnsFormNoteChange(value: String) {
+        _uiState.update { it.copy(smartDnsForm = it.smartDnsForm.copy(note = value)) }
+    }
+
+    fun onSmartDnsFormDomainInputChange(value: String) {
+        _uiState.update {
+            it.copy(smartDnsForm = it.smartDnsForm.copy(domainInput = value, domainError = null))
+        }
+    }
+
+    fun addSmartDnsFormDomain() {
+        val raw = _uiState.value.smartDnsForm.domainInput
+        when (val result = DomainNormalizer.normalizeDetailed(raw)) {
+            is NormalizationResult.Valid -> {
+                _uiState.update { state ->
+                    state.copy(
+                        smartDnsForm = state.smartDnsForm.copy(
+                            domains = (state.smartDnsForm.domains + result.domain).sorted().toSet(),
+                            domainInput = "",
+                            domainError = null,
+                        ),
+                    )
+                }
+            }
+
+            is NormalizationResult.Invalid -> {
+                _uiState.update { state ->
+                    state.copy(
+                        smartDnsForm = state.smartDnsForm.copy(
+                            domainError = rejectionMessage(result.reason),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeSmartDnsFormDomain(domain: String) {
+        _uiState.update { state ->
+            state.copy(
+                smartDnsForm = state.smartDnsForm.copy(
+                    domains = state.smartDnsForm.domains - domain,
+                ),
+            )
+        }
+    }
+
+    fun saveSmartDnsForm() {
+        val form = _uiState.value.smartDnsForm
+        val trimmedName = form.name.trim()
+        if (trimmedName.isEmpty()) {
+            _uiState.update { it.copy(smartDnsForm = form.copy(formError = "Укажите название профиля")) }
+            return
+        }
+        val parsed = SmartDnsParser.parse(form.protocol, form.server)
+        val canonicalServer = when (parsed) {
+            is SmartDnsParser.ParseResult.Valid -> parsed.endpoint.canonicalServer
+            is SmartDnsParser.ParseResult.Invalid -> {
+                _uiState.update { it.copy(smartDnsForm = form.copy(serverError = parsed.message)) }
+                return
+            }
+        }
+        val pendingDomain = form.domainInput.trim()
+        val finalDomains = if (pendingDomain.isNotEmpty()) {
+            when (val res = DomainNormalizer.normalizeDetailed(pendingDomain)) {
+                is NormalizationResult.Valid -> (form.domains + res.domain).sorted().toSet()
+                is NormalizationResult.Invalid -> {
+                    _uiState.update {
+                        it.copy(smartDnsForm = form.copy(domainError = rejectionMessage(res.reason)))
+                    }
+                    return
+                }
+            }
+        } else {
+            form.domains
+        }
+
+        val profileId = form.editingId ?: UUID.randomUUID().toString().take(8)
+        val profile = SmartDnsProfile(
+            id = profileId,
+            name = trimmedName,
+            protocol = form.protocol,
+            server = canonicalServer,
+            note = form.note.trim(),
+            domains = finalDomains,
+            enabled = form.enabled,
+        )
+        _uiState.update { state ->
+            state.copy(
+                smartDnsForm = SmartDnsFormState(),
+                smartDnsCheckStates = state.smartDnsCheckStates - profileId,
+            )
+        }
+        viewModelScope.launch {
+            smartDnsRepository.saveProfile(profile)
+        }
+    }
+
+    fun toggleSmartDnsEnabled(id: String) {
+        viewModelScope.launch {
+            smartDnsRepository.toggleEnabled(id)
+        }
+    }
+
+    fun deleteSmartDnsProfile(id: String) {
+        _uiState.update { state ->
+            state.copy(
+                smartDnsCheckStates = state.smartDnsCheckStates - id,
+                smartDnsForm = if (state.smartDnsForm.editingId == id) {
+                    SmartDnsFormState()
+                } else {
+                    state.smartDnsForm
+                },
+            )
+        }
+        viewModelScope.launch {
+            smartDnsRepository.deleteProfile(id)
+        }
+    }
+
+    fun checkSmartDnsProfile(profile: SmartDnsProfile) {
+        viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    smartDnsCheckStates = state.smartDnsCheckStates + (profile.id to SmartDnsCheckUiState.Checking),
+                )
+            }
+            val result = smartDnsChecker.check(profile)
+            _uiState.update { state ->
+                state.copy(
+                    smartDnsCheckStates = state.smartDnsCheckStates + (profile.id to SmartDnsCheckUiState.Done(result)),
+                )
+            }
         }
     }
 

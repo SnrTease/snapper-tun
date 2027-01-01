@@ -11,28 +11,31 @@
 Android-приложение для раздельной маршрутизации трафика (split tunneling):
 - Весь трафик перехватывается в локальный TUN-интерфейс через `VpnService`.
 - Выбранные пользователем приложения (`package_name`) и домены (`domain_suffix`) направляются в локальный SOCKS5-upstream (`usque`, `127.0.0.1:1080`).
+- Опциональные профили точечного Smart DNS (`DoT` / `DoH`) резолвят только указанные `domain_suffix` напрямую (мимо `warp` и без переключения глобального «Частного DNS» Android) и удерживают их трафик в `direct` впереди правил `warp`.
 - Весь остальной трафик идёт напрямую (`direct`).
 
 ## Целевой стек и зависимости
 - UI: Jetpack Compose + Material 3 (строгий, минималистичный, функциональный интерфейс без декоративных градиентов и лишнего визуального шума).
 - Ядро маршрутизации: `sing-box 1.14.13` (`app/libs/libbox.aar`).
 - Локальный upstream-клиент: `usque` в режиме SOCKS5 на `127.0.0.1:1080` (переключатель транспорта `HTTP/3 ↔ HTTP/2`, настраиваемый SNI по умолчанию `yandex.ru`, конфиг в приватном `filesDir/usque/config.json` с правами `0600`).
-- Хранилище: DataStore Preferences + `kotlinx.serialization` (`selectedPackages`, `customDomains`, пресеты, транспорт `usque`).
+- Хранилище: DataStore Preferences + `kotlinx.serialization` (`selectedPackages`, `customDomains`, пресеты, транспорт и SNI `usque`, профили `SmartDnsProfile` без зашитых сторонних серверов).
 - Тесты: JUnit 4/5 на обычной JVM (без Robolectric там, где можно обойтись чистым Kotlin/JDK).
 
 ## Структура пакетов (`dev.<ник>.snapper`)
 - `vpn/` — `SplitTunnelVpnService` (foreground `VpnService`, lifecycle, `onRevoke()`, Always-on VPN, защита от петель маршрутизации).
-- `core/` — `CoreController` (интерфейс + реализация поверх `libbox.aar` либо `StubCoreController`), `UsqueController`, `TraceChecker` (`cdn-cgi/trace` + проверка загрузки `>= 100 КБ`), `DomainCaptureBuffer`.
-- `config/` — `ConfigBuilder` (JSON для `sing-box 1.14.13`), `DomainNormalizer` (`java.net.URI` + `java.net.IDN`), `Presets`.
-- `data/` — `RuleRepository` (DataStore), `WarpSettingsRepository` (транспорт `usque` `HTTP/3 ↔ HTTP/2`), `AppCatalogProvider` (список приложений с `INTERNET` через `<queries>`).
-- `ui/` — главный экран (тумблер, статус, trace и загрузка `128 КБ`, карточка оптимизации батареи), экран `WARP` (`HTTP/3 ↔ HTTP/2`, регистрация/импорт `config.json`), экран выбора приложений, экран доменов и пресетов, экран «Поймать домены», `QuickSettingsTileService`.
+- `core/` — `CoreController` (интерфейс + реализация поверх `libbox.aar` либо `StubCoreController`), `UsqueController`, `TraceChecker` (`cdn-cgi/trace` + проверка загрузки `>= 100 КБ`), `SmartDnsChecker` (прямая DNS wireformat-проверка `DoT`/`DoH`), `DomainCaptureBuffer`.
+- `config/` — `ConfigBuilder` (JSON для `sing-box 1.14.13`), `DomainNormalizer` (`java.net.URI` + `java.net.IDN`), `SmartDnsParser` (чистый JVM-парсер/валидатор `DoT`/`DoH`), `Presets`.
+- `data/` — `RuleRepository` (DataStore), `WarpSettingsRepository` (транспорт `usque` `HTTP/3 ↔ HTTP/2` и SNI), `SmartDnsRepository` (профили `SmartDnsProfile`), `AppCatalogProvider` (список приложений с `INTERNET` через `<queries>`).
+- `ui/` — главный экран (тумблер, статус, trace и загрузка `128 КБ`, карточка оптимизации батареи), экран `WARP` (`HTTP/3 ↔ HTTP/2`, SNI, регистрация/импорт `config.json`), экран `Smart DNS` (профили `DoT`/`DoH`, проверка доступности, привязка доменов), экран выбора приложений, экран доменов и пресетов, экран «Поймать домены» (цель: WARP или профиль Smart DNS), `QuickSettingsTileService`.
 
 ## Жёсткие ограничения и запреты
 1. Схема `sing-box 1.14.13` — НЕ использовать устаревшие поля:
    - ЗАПРЕЩЕНО `inbound.sniff` — использовать правило `{ "action": "sniff" }`.
    - ЗАПРЕЩЕНО outbound типа `dns` — использовать правило `{ "protocol": "dns", "action": "hijack-dns" }`.
-   - ЗАПРЕЩЕНО `package_name` внутри `dns.rules` (системный DNS уходит от `netd`; `package_name` работает только в `route.rules`).
-   - При пустых `customDomains` или `selectedPackages` НЕ добавлять правила с пустыми массивами `[]`.
+   - ЗАПРЕЩЕНО `package_name` внутри `dns.rules` (системный DNS уходит от `netd`; `package_name` работает только в `route.rules`). Точечный Smart DNS маршрутизируется строго по `domain_suffix`.
+   - При пустых `customDomains`, `selectedPackages` или доменах Smart DNS НЕ добавлять правила с пустыми массивами `[]`.
+   - Серверы Smart DNS (`smart-dns-<id>`, тип `tls` или `https`) всегда используют `"domain_resolver": "dns-local"` и `"detour": "direct"`. Их `dns.rules` ставятся до `dns-remote`, а `route.rules` (`outbound: "direct"`) — до правил `warp`.
+   - Запрещено хардкодить реальные адреса сторонних Smart DNS-серверов в коде репозитория.
 2. `VpnService.Builder` и разрешения:
    - ЗАПРЕЩЕНО смешивать `addAllowedApplication()` и `addDisallowedApplication()` в одном билдере.
    - По умолчанию исключать собственный пакет через `addDisallowedApplication(context.packageName)` (так запросы `usque` и локального `TraceChecker` не зацикливаются). Оставить хук/TODO под `VpnService.protect(fd)` для режима Lockdown.

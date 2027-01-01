@@ -114,9 +114,10 @@ private fun SnapperApp(
             onReloadConfig = viewModel::reloadConfig,
             onCheckTrace = viewModel::checkTrace,
             onOpenWarp = { viewModel.navigateTo(SnapperScreen.Warp) },
+            onOpenSmartDns = { viewModel.navigateTo(SnapperScreen.SmartDns) },
             onOpenApps = { viewModel.navigateTo(SnapperScreen.Apps) },
             onOpenDomains = { viewModel.navigateTo(SnapperScreen.Domains) },
-            onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },
+            onOpenCapture = { viewModel.openCaptureForSmartDns(null) },
             onOpenBatterySettings = {
                 val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 runCatching { context.startActivity(intent) }
@@ -135,6 +136,27 @@ private fun SnapperApp(
             onReloadConfig = viewModel::reloadConfig,
         )
 
+        SnapperScreen.SmartDns -> SmartDnsScreen(
+            state = state,
+            onBack = viewModel::navigateBack,
+            onReloadConfig = viewModel::reloadConfig,
+            onStartAddProfile = viewModel::startAddSmartDnsProfile,
+            onEditProfile = viewModel::editSmartDnsProfile,
+            onCancelEdit = viewModel::cancelSmartDnsForm,
+            onToggleProfileEnabled = viewModel::toggleSmartDnsEnabled,
+            onDeleteProfile = viewModel::deleteSmartDnsProfile,
+            onCheckProfile = viewModel::checkSmartDnsProfile,
+            onOpenCaptureForProfile = viewModel::openCaptureForSmartDns,
+            onFormNameChange = viewModel::onSmartDnsFormNameChange,
+            onFormProtocolChange = viewModel::onSmartDnsFormProtocolChange,
+            onFormServerChange = viewModel::onSmartDnsFormServerChange,
+            onFormNoteChange = viewModel::onSmartDnsFormNoteChange,
+            onFormDomainInputChange = viewModel::onSmartDnsFormDomainInputChange,
+            onFormAddDomain = viewModel::addSmartDnsFormDomain,
+            onFormRemoveDomain = viewModel::removeSmartDnsFormDomain,
+            onSaveForm = viewModel::saveSmartDnsForm,
+        )
+
         SnapperScreen.Apps -> AppsScreen(
             state = state,
             onBack = viewModel::navigateBack,
@@ -149,7 +171,8 @@ private fun SnapperApp(
             onSubmitDomain = viewModel::submitDomain,
             onRemoveDomain = viewModel::removeDomain,
             onApplyPreset = viewModel::applyPreset,
-            onOpenCapture = { viewModel.navigateTo(SnapperScreen.Capture) },
+            onOpenCapture = { viewModel.openCaptureForSmartDns(null) },
+            onOpenSmartDns = { viewModel.navigateTo(SnapperScreen.SmartDns) },
         )
 
         SnapperScreen.Capture -> CaptureDomainsScreen(
@@ -158,6 +181,7 @@ private fun SnapperApp(
             onStartCapture = viewModel::startDomainCapture,
             onStopCapture = viewModel::stopDomainCapture,
             onAddDomain = viewModel::addCapturedDomain,
+            onSelectTarget = viewModel::selectCaptureTarget,
             onReloadConfig = viewModel::reloadConfig,
         )
     }

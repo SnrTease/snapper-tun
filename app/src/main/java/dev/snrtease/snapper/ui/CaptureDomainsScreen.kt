@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.CapturedDomain
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CaptureDomainsScreen(
     state: SnapperUiState,
@@ -44,6 +47,7 @@ fun CaptureDomainsScreen(
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit,
     onAddDomain: (String) -> Unit,
+    onSelectTarget: (String?) -> Unit,
     onReloadConfig: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -127,6 +131,33 @@ fun CaptureDomainsScreen(
                         } else {
                             Button(onClick = onStartCapture) {
                                 Text("Старт")
+                            }
+                        }
+                    }
+                }
+
+                if (state.smartDnsProfiles.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Добавлять пойманные домены:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FilterChip(
+                                selected = state.captureTargetSmartDnsId == null,
+                                onClick = { onSelectTarget(null) },
+                                label = { Text("в WARP") },
+                            )
+                            for (profile in state.smartDnsProfiles) {
+                                FilterChip(
+                                    selected = state.captureTargetSmartDnsId == profile.id,
+                                    onClick = { onSelectTarget(profile.id) },
+                                    label = { Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
                             }
                         }
                     }

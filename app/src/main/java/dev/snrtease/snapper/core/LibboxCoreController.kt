@@ -10,6 +10,7 @@ import android.system.OsConstants
 import android.util.Log
 import dev.snrtease.snapper.config.ConfigBuilder
 import dev.snrtease.snapper.data.RuleRepository
+import dev.snrtease.snapper.data.SmartDnsRepository
 import dev.snrtease.snapper.data.UsqueTransport
 import dev.snrtease.snapper.data.WarpSettingsRepository
 import io.nekohasekai.libbox.BridgeOptions
@@ -65,6 +66,7 @@ class LibboxCoreController(
     private val usqueController: UsqueController,
     private val ruleRepository: RuleRepository,
     private val warpSettingsRepository: WarpSettingsRepository,
+    private val smartDnsRepository: SmartDnsRepository,
 ) : CoreController {
 
     private val appContext = context.applicationContext
@@ -241,8 +243,9 @@ class LibboxCoreController(
         _status.value = TunnelStatus.Connecting
         try {
             val rules = ruleRepository.rules.first()
+            val smartDnsProfiles = smartDnsRepository.profiles.first()
             val warpSettings = warpSettingsRepository.settings.first()
-            val configJson = ConfigBuilder.build(rules)
+            val configJson = ConfigBuilder.build(rules, smartDnsProfiles)
 
             usqueController.configureTransport(warpSettings.usqueTransport)
             usqueController.configureSni(warpSettings.sniAddress)
@@ -281,8 +284,9 @@ class LibboxCoreController(
         _status.value = TunnelStatus.Connecting
         try {
             val rules = ruleRepository.rules.first()
+            val smartDnsProfiles = smartDnsRepository.profiles.first()
             val warpSettings = warpSettingsRepository.settings.first()
-            val configJson = ConfigBuilder.build(rules)
+            val configJson = ConfigBuilder.build(rules, smartDnsProfiles)
 
             val previousTransport = activeUsqueTransport
             val previousSni = activeUsqueSni

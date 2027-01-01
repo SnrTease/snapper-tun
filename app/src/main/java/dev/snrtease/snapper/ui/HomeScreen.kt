@@ -43,6 +43,7 @@ fun HomeScreen(
     onReloadConfig: () -> Unit,
     onCheckTrace: () -> Unit,
     onOpenWarp: () -> Unit,
+    onOpenSmartDns: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenDomains: () -> Unit,
     onOpenCapture: () -> Unit,
@@ -150,6 +151,41 @@ fun HomeScreen(
                         )
                         Text(
                             text = state.warpSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Targeted Smart DNS entry card
+            OutlinedCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenSmartDns),
+                border = border,
+                colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Smart DNS",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = state.smartDnsSummary,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
