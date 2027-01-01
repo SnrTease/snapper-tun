@@ -555,10 +555,12 @@ private fun SmartDnsFormCard(
                 OutlinedButton(
                     onClick = { showDomainPicker = true },
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Text(
                         text = "Выбрать из списка (${availableDomains.size})",
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -914,14 +916,30 @@ private fun ExistingDomainsPickerDialog(
         val q = search.trim()
         if (q.isEmpty()) availableDomains else availableDomains.filter { it.contains(q, ignoreCase = true) }
     }
+    val allFilteredSelected = filtered.isNotEmpty() && filtered.all { it in selected }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Домены из общего списка") },
+        containerColor = colors.surface,
+        titleContentColor = colors.onSurface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Домены из общего списка",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Выбрано: ${selected.size} из ${availableDomains.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected.isNotEmpty()) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
                     value = search,
@@ -929,45 +947,109 @@ private fun ExistingDomainsPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Поиск домена") },
                     singleLine = true,
+                    trailingIcon = {
+                        if (search.isNotEmpty()) {
+                            IconButton(onClick = { search = "" }) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_close),
+                                    contentDescription = "Очистить поиск",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
                 )
-                if (filtered.isEmpty()) {
-                    Text(
-                        text = "Ничего не найдено",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp),
+
+                if (filtered.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items(items = filtered, key = { it }) { domain ->
-                            val isChecked = domain in selected
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selected = if (isChecked) selected - domain else selected + domain
-                                    }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selected = if (checked) selected + domain else selected - domain
-                                    },
-                                )
-                                Text(
-                                    text = domain,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
+                        Text(
+                            text = if (search.isBlank()) {
+                                "Показано: ${filtered.size}"
+                            } else {
+                                "Найдено: ${filtered.size}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                selected = if (allFilteredSelected) {
+                                    selected - filtered.toSet()
+                                } else {
+                                    selected + filtered
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = if (allFilteredSelected) "Сбросить" else "Выбрать все",
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                    colors = CardDefaults.outlinedCardColors(containerColor = colors.background),
+                ) {
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = "Ничего не найдено",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 280.dp),
+                        ) {
+                            items(items = filtered, key = { it }) { domain ->
+                                val isChecked = domain in selected
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isChecked) {
+                                                colors.primary.copy(alpha = 0.12f)
+                                            } else {
+                                                colors.surface
+                                            },
+                                        )
+                                        .clickable {
+                                            selected = if (isChecked) selected - domain else selected + domain
+                                        }
+                                        .padding(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selected = if (checked) selected + domain else selected - domain
+                                        },
+                                    )
+                                    Text(
+                                        text = domain,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = if (isChecked) FontWeight.Medium else FontWeight.Normal,
+                                        color = if (isChecked) colors.primary else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                HorizontalDivider(color = colors.outlineVariant)
                             }
                         }
                     }
@@ -975,9 +1057,10 @@ private fun ExistingDomainsPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 onClick = { onConfirm(selected) },
                 enabled = selected.isNotEmpty(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = if (selected.isEmpty()) "Добавить" else "Добавить (${selected.size})",
@@ -987,7 +1070,10 @@ private fun ExistingDomainsPickerDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            ) {
                 Text("Отмена", maxLines = 1, softWrap = false)
             }
         },
