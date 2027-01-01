@@ -2,6 +2,7 @@ package dev.snrtease.snapper.ui
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -73,6 +74,7 @@ class QuickSettingsTileService : TileService() {
     private fun updateTile(status: TunnelStatus) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.app_name)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_snapper)
         when (status) {
             TunnelStatus.Connected -> {
                 tile.state = Tile.STATE_ACTIVE

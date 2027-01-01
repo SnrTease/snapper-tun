@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:translateX="12"
+        android:translateY="12"
+        android:rotation="-45"
+        android:scaleX="0.064"
+        android:scaleY="0.064">
+        <path
+            android:pathData="M -70.00 -96.00 L 70.00 -96.00 A 96.00 96.00 0 0 1 70.00 96.00 L -70.00 96.00 A 96.00 96.00 0 0 1 -70.00 -96.00 Z"
+            android:strokeWidth="22.0"
+            android:strokeColor="#FFFFFFFF" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M 70.00 -80.00 A 80.00 80.00 0 0 1 70.00 80.00 L -18.00 80.00 C 4.00 42.00 10.00 -42.00 32.00 -80.00 Z M 22.00,0 a 48.00,48.00 0 1,0 96.00,0 a 48.00,48.00 0 1,0 -96.00,0" />
+    </group>
+</vector>

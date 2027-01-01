@@ -119,46 +119,43 @@ class ProcessUsqueController(
             }
 
             val cfg = configFile()
-            val tmp = File(cfg.parentFile, "$CONFIG_FILE_NAME.tmp")
-            try {
-                FileOutputStream(tmp).use { out ->
-                    out.write(validated)
-                    out.flush()
-                    out.fd.sync()
-                }
-                enforceOwnerOnlyPermissions(tmp)
+            writeConfigAtomically(cfg, validated)
+            Log.i(TAG, "WARP config imported (${validated.size} bytes, mode 0600)")
+        }
+    }
+
+    private fun writeConfigAtomically(cfg: File, bytes: ByteArray) {
+        val tmp = File(cfg.parentFile, "$CONFIG_FILE_NAME.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.flush()
+                out.fd.sync()
+            }
+            enforceOwnerOnlyPermissions(tmp)
+            if (!tmp.renameTo(cfg)) {
+                cfg.delete()
                 if (!tmp.renameTo(cfg)) {
-                    cfg.delete()
-                    if (!tmp.renameTo(cfg)) {
-                        tmp.copyTo(cfg, overwrite = true)
-                    }
-                }
-                enforceOwnerOnlyPermissions(cfg)
-            } finally {
-                if (tmp.exists()) {
-                    tmp.delete()
+                    tmp.copyTo(cfg, overwrite = true)
                 }
             }
-
-            Log.i(TAG, "WARP config imported (${validated.size} bytes, mode 0600)")
+            enforceOwnerOnlyPermissions(cfg)
+        } finally {
+            if (tmp.exists()) {
+                tmp.delete()
+            }
         }
     }
 
     /**
      * Performs initial WARP registration without invoking `VpnService.prepare()`, so an active
-     * external VPN (used to reach `api.cloudflareclient.com`) is not disconnected mid-flight.
+     * external VPN is not disconnected, and automatically falls back via `cloudflareclient.com`
+     * with `Host: api.cloudflareclient.com` when `api.cloudflareclient.com` is SNI-filtered.
      */
     suspend fun registerOnly() = mutex.withLock {
-        val bin = binaryFile()
-        if (!bin.exists()) {
-            throw IllegalStateException("usque binary not found at ${bin.absolutePath}")
-        }
-        if (!bin.canExecute()) {
-            throw IllegalStateException("usque binary is not executable: ${bin.absolutePath}")
-        }
         val cfg = configFile()
         if (!cfg.exists() || cfg.length() == 0L) {
-            registerConfig(bin, cfg)
+            registerConfig(cfg)
         }
         enforceOwnerOnlyPermissions(cfg)
     }
@@ -214,7 +211,7 @@ class ProcessUsqueController(
 
         val cfg = configFile()
         if (!cfg.exists() || cfg.length() == 0L) {
-            registerConfig(bin, cfg)
+            registerConfig(cfg)
         }
         enforceOwnerOnlyPermissions(cfg)
 
@@ -304,53 +301,21 @@ class ProcessUsqueController(
         }
     }
 
-    private suspend fun registerConfig(bin: File, cfg: File) = withContext(Dispatchers.IO) {
-        Log.i(TAG, "WARP config missing; registering via usque")
-        val cmd = listOf(
-            bin.absolutePath,
-            "-c", cfg.absolutePath,
-            "register",
-            "-a",
-            "-m", "Android",
-        )
-        val process = try {
-            ProcessBuilder(cmd)
-                .directory(cfg.parentFile)
-                .redirectErrorStream(true)
-                .start()
-        } catch (error: IOException) {
-            throw IllegalStateException("Не удалось запустить регистрацию WARP: ${error.message}", error)
-        }
+    private suspend fun registerConfig(cfg: File) = withContext(Dispatchers.IO) {
+        Log.i(TAG, "WARP config missing; registering via WarpDirectRegistrar")
+        when (val result = WarpDirectRegistrar.register()) {
+            is WarpDirectRegistrar.RegistrationResult.Success -> {
+                writeConfigAtomically(cfg, result.configJsonBytes)
+                Log.i(
+                    TAG,
+                    "WARP registration completed (fallbackHost=${result.usedFallbackHost}, mode 0600)",
+                )
+            }
 
-        val recentLines = ArrayDeque<String>()
-        val drainJob = scope.launch {
-            drainOutputSafely(process, recentLines)
+            is WarpDirectRegistrar.RegistrationResult.Failure -> {
+                throw IllegalStateException(result.message)
+            }
         }
-
-        val finished = try {
-            process.waitFor(REGISTER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        } catch (cancelled: CancellationException) {
-            process.destroyForcibly()
-            drainJob.cancel()
-            throw cancelled
-        }
-
-        if (!finished) {
-            process.destroyForcibly()
-            drainJob.cancel()
-            throw IllegalStateException("Таймаут регистрации WARP (${REGISTER_TIMEOUT_MS / 1000} с)")
-        }
-
-        drainJob.join()
-        val exitCode = process.exitValue()
-        if (exitCode != 0 || !cfg.exists() || cfg.length() == 0L) {
-            val tail = synchronized(recentLines) { recentLines.lastOrNull() }
-            val details = if (!tail.isNullOrBlank()) ": $tail" else ""
-            throw IllegalStateException("Ошибка регистрации WARP (код $exitCode)$details")
-        }
-
-        enforceOwnerOnlyPermissions(cfg)
-        Log.i(TAG, "WARP registration completed")
     }
 
     private suspend fun waitForSocksReady(process: Process, recentLines: ArrayDeque<String>) {
@@ -494,7 +459,6 @@ class ProcessUsqueController(
         const val DEFAULT_SNI_ADDRESS = WarpSettings.DEFAULT_SNI_ADDRESS
         const val HTTP2_DEFAULT_DNS = "1.1.1.1"
 
-        const val REGISTER_TIMEOUT_MS = 25_000L
         const val READINESS_POLL_MS = 150L
         const val PROBE_TIMEOUT_MS = 150
         const val FORCE_STOP_WAIT_MS = 1_000L

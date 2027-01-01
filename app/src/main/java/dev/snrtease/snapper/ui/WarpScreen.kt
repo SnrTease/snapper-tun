@@ -269,7 +269,7 @@ fun WarpScreen(
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    text = "Создайте config.json (без отключения текущего VPN) или импортируйте готовый файл",
+                                    text = "Создайте config.json (работает без стороннего VPN) или импортируйте готовый файл",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
