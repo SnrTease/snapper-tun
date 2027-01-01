@@ -220,7 +220,7 @@ class ConfigBuilderTest {
         assertEquals(8443, dohServer.getValue("server_port").jsonPrimitive.int)
         assertEquals("/custom-query", dohServer.getValue("path").jsonPrimitive.content)
         assertEquals("dns-local", dohServer.getValue("domain_resolver").jsonPrimitive.content)
-        assertEquals("direct", dohServer.getValue("detour").jsonPrimitive.content)
+        assertFalse("Smart DNS must omit detour to avoid empty direct outbound error", "detour" in dohServer)
 
         val dotServer = dnsServers[3].jsonObject
         assertEquals("smart-dns-geo-dot", dotServer.getValue("tag").jsonPrimitive.content)
@@ -228,7 +228,7 @@ class ConfigBuilderTest {
         assertEquals("dot.example.org", dotServer.getValue("server").jsonPrimitive.content)
         assertEquals(8853, dotServer.getValue("server_port").jsonPrimitive.int)
         assertEquals("dns-local", dotServer.getValue("domain_resolver").jsonPrimitive.content)
-        assertEquals("direct", dotServer.getValue("detour").jsonPrimitive.content)
+        assertFalse("Smart DNS must omit detour to avoid empty direct outbound error", "detour" in dotServer)
 
         val dnsRules = dns.getValue("rules").jsonArray
         assertEquals(3, dnsRules.size)

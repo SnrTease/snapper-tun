@@ -110,8 +110,10 @@ object ConfigBuilder {
                                     put("path", ep.path)
                                 }
                             }
+                            // Omit `detour`: in sing-box 1.14.13, DNS transports dial directly by default,
+                            // while `detour: "direct"` fails at runtime with
+                            // "detour to an empty direct outbound makes no sense".
                             put("domain_resolver", TAG_DNS_LOCAL)
-                            put("detour", TAG_OUTBOUND_DIRECT)
                         }
                     }
                 }

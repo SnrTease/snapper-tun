@@ -34,7 +34,7 @@ Android-приложение для раздельной маршрутизац�
    - ЗАПРЕЩЕНО outbound типа `dns` — использовать правило `{ "protocol": "dns", "action": "hijack-dns" }`.
    - ЗАПРЕЩЕНО `package_name` внутри `dns.rules` (системный DNS уходит от `netd`; `package_name` работает только в `route.rules`). Точечный Smart DNS маршрутизируется строго по `domain_suffix`.
    - При пустых `customDomains`, `selectedPackages` или доменах Smart DNS НЕ добавлять правила с пустыми массивами `[]`.
-   - Серверы Smart DNS (`smart-dns-<id>`, тип `tls` или `https`) всегда используют `"domain_resolver": "dns-local"` и `"detour": "direct"`. Их `dns.rules` ставятся до `dns-remote`, а `route.rules` (`outbound: "direct"`) — до правил `warp`.
+   - Серверы Smart DNS (`smart-dns-<id>`, тип `tls` или `https`) используют `"domain_resolver": "dns-local"` **без** поля `detour` (в `sing-box 1.14.13` транспорт без `detour` уже идёт напрямую, а `"detour": "direct"` на пустой `direct` outbound падает в рантайме с `detour to an empty direct outbound makes no sense`). Их `dns.rules` ставятся до `dns-remote`, а `route.rules` (`outbound: "direct"`) — до правил `warp`.
    - Запрещено хардкодить реальные адреса сторонних Smart DNS-серверов в коде репозитория.
 2. `VpnService.Builder` и разрешения:
    - ЗАПРЕЩЕНО смешивать `addAllowedApplication()` и `addDisallowedApplication()` в одном билдере.
