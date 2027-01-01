@@ -12,16 +12,21 @@ import io.nekohasekai.libbox.OutboundGroupIterator
 import io.nekohasekai.libbox.OutboundGroupItemIterator
 import io.nekohasekai.libbox.StatusMessage
 import io.nekohasekai.libbox.StringIterator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
  * Live [LogStreamSource] backed by `libbox` [CommandClient] (`Libbox.CommandLog`) over the
  * private Unix domain socket initialized by [LibboxRuntime.ensureSetup].
+ *
+ * Strictly executes setup, blocking JNI [CommandClient.connect], and [CommandClient.disconnect]
+ * on [Dispatchers.IO] so callers on the main thread (such as `viewModelScope`) never ANR.
  */
 class LibboxLogStreamSource(
     context: Context,
@@ -64,7 +69,7 @@ class LibboxLogStreamSource(
         }
 
         val client = Libbox.newCommandClient(handler, options)
-        val connectJob = launch {
+        val connectJob = launch(Dispatchers.IO) {
             while (isActive) {
                 try {
                     client.connect()
@@ -78,7 +83,18 @@ class LibboxLogStreamSource(
 
         awaitClose {
             connectJob.cancel()
+            // Close on IO thread (outside the flow coroutine's cancellation) to unblock native connect().
+            launchDisconnect(client)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun launchDisconnect(client: CommandClient) {
+        Thread {
             runCatching { client.disconnect() }
+        }.apply {
+            name = "libbox-log-disconnect"
+            isDaemon = true
+            start()
         }
     }
 

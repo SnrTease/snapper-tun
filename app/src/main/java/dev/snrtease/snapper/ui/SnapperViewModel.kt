@@ -270,6 +270,9 @@ class SnapperViewModel(
                     } else {
                         state.traceState
                     }
+                    if (status == TunnelStatus.Disconnected || status is TunnelStatus.Error) {
+                        domainCaptureBuffer.stop()
+                    }
                     state.copy(
                         tunnelStatus = status,
                         appliedRules = nextAppliedRules,
@@ -500,6 +503,7 @@ class SnapperViewModel(
     }
 
     fun startDomainCapture() {
+        if (!_uiState.value.isTunnelActive) return
         domainCaptureBuffer.start()
     }
 

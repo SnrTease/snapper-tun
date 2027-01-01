@@ -114,13 +114,17 @@ fun CaptureDomainsScreen(
                                 fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = if (state.isCaptureUsingStub) {
-                                    "Источник логов не подключён (stub до libbox.aar)"
-                                } else {
-                                    "Откройте нужное приложение, пока идёт таймер"
+                                text = when {
+                                    state.isCaptureUsingStub -> "Источник логов не подключён (stub до libbox.aar)"
+                                    !state.isTunnelActive -> "Включите туннель Snapper, чтобы ловить домены"
+                                    else -> "Откройте нужное приложение, пока идёт таймер"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                                color = if (!state.isTunnelActive && !state.isCaptureUsingStub) {
+                                    colors.error
+                                } else {
+                                    colors.onSurfaceVariant
+                                },
                             )
                         }
 
@@ -129,7 +133,10 @@ fun CaptureDomainsScreen(
                                 Text("Стоп")
                             }
                         } else {
-                            Button(onClick = onStartCapture) {
+                            Button(
+                                onClick = onStartCapture,
+                                enabled = state.isTunnelActive,
+                            ) {
                                 Text("Старт")
                             }
                         }
@@ -199,10 +206,10 @@ fun CaptureDomainsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (state.isCaptureRecording) {
-                            "Ожидание доменов из лога…"
-                        } else {
-                            "Нажмите «Старт», чтобы записать обращения"
+                        text = when {
+                            state.isCaptureRecording -> "Ожидание доменов из лога…"
+                            !state.isTunnelActive -> "Сначала включите тумблер «Туннель» на главном экране"
+                            else -> "Нажмите «Старт», чтобы записать обращения"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
