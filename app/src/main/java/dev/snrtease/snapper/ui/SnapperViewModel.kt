@@ -8,16 +8,21 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.snrtease.snapper.BuildConfig
 import dev.snrtease.snapper.config.DomainNormalizer
 import dev.snrtease.snapper.config.DomainNormalizer.NormalizationResult
 import dev.snrtease.snapper.config.DomainNormalizer.RejectionReason
 import dev.snrtease.snapper.config.Presets
 import dev.snrtease.snapper.config.RulePreset
 import dev.snrtease.snapper.config.SmartDnsParser
+import dev.snrtease.snapper.core.ApkDownloadResult
+import dev.snrtease.snapper.core.AppReleaseInfo
+import dev.snrtease.snapper.core.AppUpdater
 import dev.snrtease.snapper.core.CapturedDomain
 import dev.snrtease.snapper.core.DomainCaptureBuffer
 import dev.snrtease.snapper.core.LibboxLogStreamSource
 import dev.snrtease.snapper.core.ProcessUsqueController
+import dev.snrtease.snapper.core.ReleaseCheckResult
 import dev.snrtease.snapper.core.SmartDnsCheckResult
 import dev.snrtease.snapper.core.SmartDnsChecker
 import dev.snrtease.snapper.core.TraceCheckResult
@@ -26,17 +31,24 @@ import dev.snrtease.snapper.core.TraceResult
 import dev.snrtease.snapper.core.TunnelStatus
 import dev.snrtease.snapper.data.AppCatalogProvider
 import dev.snrtease.snapper.data.AppEntry
+import dev.snrtease.snapper.data.CatalogRefreshResult
 import dev.snrtease.snapper.data.RoutingRules
 import dev.snrtease.snapper.data.RuleRepository
+import dev.snrtease.snapper.data.SmartDnsCatalogCache
+import dev.snrtease.snapper.data.SmartDnsCatalogEntry
+import dev.snrtease.snapper.data.SmartDnsCatalogRepository
+import dev.snrtease.snapper.data.SmartDnsCatalogValidator
 import dev.snrtease.snapper.data.SmartDnsProfile
 import dev.snrtease.snapper.data.SmartDnsProtocol
 import dev.snrtease.snapper.data.SmartDnsRepository
 import dev.snrtease.snapper.data.UsqueTransport
 import dev.snrtease.snapper.data.WarpSettings
 import dev.snrtease.snapper.data.WarpSettingsRepository
+import java.io.File
 import java.util.UUID
 import dev.snrtease.snapper.vpn.SplitTunnelVpnService
 import dev.snrtease.snapper.vpn.VpnStateHolder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +93,29 @@ sealed interface TraceUiState {
     data class Error(val message: String) : TraceUiState
 }
 
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val currentVersion: String) : UpdateUiState
+    data class UpdateAvailable(val release: AppReleaseInfo) : UpdateUiState
+    data class Downloading(
+        val release: AppReleaseInfo,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+    ) : UpdateUiState
+
+    data class ReadyToInstall(
+        val release: AppReleaseInfo,
+        val file: File,
+        val sha256Verified: Boolean,
+    ) : UpdateUiState
+
+    data class Error(
+        val message: String,
+        val release: AppReleaseInfo? = null,
+    ) : UpdateUiState
+}
+
 data class SnapperUiState(
     val currentScreen: SnapperScreen = SnapperScreen.Home,
     val tunnelStatus: TunnelStatus = TunnelStatus.Disconnected,
@@ -92,6 +127,17 @@ data class SnapperUiState(
     val appliedSmartDnsProfiles: List<SmartDnsProfile>? = null,
     val smartDnsCheckStates: Map<String, SmartDnsCheckUiState> = emptyMap(),
     val smartDnsForm: SmartDnsFormState = SmartDnsFormState(),
+    val smartDnsCatalogCache: SmartDnsCatalogCache = SmartDnsCatalogCache(),
+    val catalogUrlInput: String = SmartDnsCatalogValidator.DEFAULT_CATALOG_URL,
+    val catalogUrlError: String? = null,
+    val isRefreshingCatalog: Boolean = false,
+    val catalogStatusMessage: String? = null,
+    val catalogError: String? = null,
+    val catalogCheckStates: Map<String, SmartDnsCheckUiState> = emptyMap(),
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
+    val currentVersionCode: Int = BuildConfig.VERSION_CODE,
+    val updateState: UpdateUiState = UpdateUiState.Idle,
+    val installError: String? = null,
     val captureTargetSmartDnsId: String? = null,
     val traceState: TraceUiState = TraceUiState.Idle,
     val apps: List<AppEntry> = emptyList(),
@@ -146,6 +192,9 @@ data class SnapperUiState(
     val presets: List<RulePreset>
         get() = Presets.ALL
 
+    val warpPresets: List<RulePreset>
+        get() = listOf(Presets.YOUTUBE)
+
     val sortedDomains: List<String>
         get() = rules.customDomains.sorted()
 
@@ -167,9 +216,11 @@ class SnapperViewModel(
     private val ruleRepository = RuleRepository.create(application)
     private val warpSettingsRepository = WarpSettingsRepository.create(application)
     private val smartDnsRepository = SmartDnsRepository.create(application)
+    private val smartDnsCatalogRepository = SmartDnsCatalogRepository.create(application)
     private val appCatalogProvider = AppCatalogProvider(application)
     private val traceChecker = TraceChecker()
     private val smartDnsChecker = SmartDnsChecker()
+    private val appUpdater = AppUpdater(application)
     private val usqueRegistrar = ProcessUsqueController(application)
     private val logStreamSource = LibboxLogStreamSource(application)
     private val domainCaptureBuffer = DomainCaptureBuffer(
@@ -188,7 +239,9 @@ class SnapperViewModel(
 
     private var appsLoaded = false
     private var sniHydrated = false
+    private var catalogUrlHydrated = false
     private var traceJob: Job? = null
+    private var updateDownloadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -215,6 +268,20 @@ class SnapperViewModel(
                     state.copy(
                         smartDnsProfiles = profiles,
                         captureTargetSmartDnsId = validTargetId,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            smartDnsCatalogRepository.cache.collect { cache ->
+                _uiState.update { state ->
+                    val shouldHydrate = !catalogUrlHydrated
+                    if (shouldHydrate) {
+                        catalogUrlHydrated = true
+                    }
+                    state.copy(
+                        smartDnsCatalogCache = cache,
+                        catalogUrlInput = if (shouldHydrate) cache.catalogUrl else state.catalogUrlInput,
                     )
                 }
             }
@@ -729,7 +796,204 @@ class SnapperViewModel(
         }
     }
 
+    fun onCatalogUrlInputChange(value: String) {
+        _uiState.update {
+            it.copy(catalogUrlInput = value, catalogUrlError = null, catalogError = null)
+        }
+    }
+
+    fun resetCatalogUrl() {
+        viewModelScope.launch {
+            val defaultUrl = smartDnsCatalogRepository.resetCatalogUrl()
+            _uiState.update {
+                it.copy(
+                    catalogUrlInput = defaultUrl,
+                    catalogUrlError = null,
+                    catalogError = null,
+                    catalogStatusMessage = "URL сброшен к каталогу по умолчанию",
+                )
+            }
+        }
+    }
+
+    fun refreshSmartDnsCatalog() {
+        if (_uiState.value.isRefreshingCatalog) return
+        val rawUrl = _uiState.value.catalogUrlInput
+        val validUrl = SmartDnsCatalogValidator.validateCatalogUrl(rawUrl)
+        if (validUrl == null) {
+            _uiState.update {
+                it.copy(catalogUrlError = "Укажите корректный HTTPS URL (http:// запрещён)")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    catalogUrlInput = validUrl,
+                    catalogUrlError = null,
+                    isRefreshingCatalog = true,
+                    catalogError = null,
+                    catalogStatusMessage = null,
+                )
+            }
+            when (val result = smartDnsCatalogRepository.refresh(validUrl)) {
+                is CatalogRefreshResult.Success -> {
+                    val msg = buildString {
+                        append("Обновлено (записей: ${result.catalog.entries.size})")
+                        if (result.skippedCount > 0) {
+                            append(", пропущено битых/дублей: ${result.skippedCount}")
+                        }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isRefreshingCatalog = false,
+                            catalogStatusMessage = msg,
+                            catalogError = null,
+                        )
+                    }
+                }
+
+                is CatalogRefreshResult.Failure -> {
+                    _uiState.update {
+                        it.copy(
+                            isRefreshingCatalog = false,
+                            catalogError = result.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun checkCatalogEntry(entry: SmartDnsCatalogEntry) {
+        viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    catalogCheckStates = state.catalogCheckStates + (entry.id to SmartDnsCheckUiState.Checking),
+                )
+            }
+            // Directly probes (protocol, server) without saving a profile to SmartDnsRepository.
+            val result = smartDnsChecker.check(
+                protocol = entry.protocol,
+                server = entry.server,
+                idHint = entry.id,
+            )
+            _uiState.update { state ->
+                state.copy(
+                    catalogCheckStates = state.catalogCheckStates + (entry.id to SmartDnsCheckUiState.Done(result)),
+                )
+            }
+        }
+    }
+
+    fun addCatalogEntryAsDisabled(entry: SmartDnsCatalogEntry) {
+        val exists = _uiState.value.smartDnsProfiles.any { it.id == entry.id }
+        if (exists) return
+        viewModelScope.launch {
+            smartDnsRepository.saveProfile(entry.toDisabledProfile())
+        }
+    }
+
+    fun updateProfileFromCatalog(entry: SmartDnsCatalogEntry) {
+        val existing = _uiState.value.smartDnsProfiles.firstOrNull { it.id == entry.id } ?: return
+        val updated = entry.toDisabledProfile().copy(enabled = existing.enabled)
+        _uiState.update { state ->
+            state.copy(smartDnsCheckStates = state.smartDnsCheckStates - entry.id)
+        }
+        viewModelScope.launch {
+            smartDnsRepository.saveProfile(updated)
+        }
+    }
+
+    fun checkForUpdates() {
+        val current = _uiState.value.updateState
+        if (current is UpdateUiState.Checking || current is UpdateUiState.Downloading) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(updateState = UpdateUiState.Checking, installError = null)
+            }
+            val result = appUpdater.checkLatestRelease(_uiState.value.currentVersionName)
+            _uiState.update { state ->
+                val next = when (result) {
+                    is ReleaseCheckResult.UpToDate -> UpdateUiState.UpToDate(result.currentVersion)
+                    is ReleaseCheckResult.UpdateAvailable -> UpdateUiState.UpdateAvailable(result.release)
+                    is ReleaseCheckResult.NoReleases -> UpdateUiState.Error(result.message)
+                    is ReleaseCheckResult.RateLimited -> UpdateUiState.Error(result.message)
+                    is ReleaseCheckResult.Error -> UpdateUiState.Error(result.message)
+                }
+                state.copy(updateState = next)
+            }
+        }
+    }
+
+    fun startUpdateDownload(release: AppReleaseInfo) {
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    updateState = UpdateUiState.Downloading(
+                        release = release,
+                        downloadedBytes = 0L,
+                        totalBytes = release.apkAsset?.sizeBytes ?: -1L,
+                    ),
+                    installError = null,
+                )
+            }
+            try {
+                when (
+                    val result = appUpdater.downloadApk(release) { downloaded, total ->
+                        _uiState.update { state ->
+                            if (state.updateState is UpdateUiState.Downloading) {
+                                state.copy(
+                                    updateState = UpdateUiState.Downloading(release, downloaded, total),
+                                )
+                            } else {
+                                state
+                            }
+                        }
+                    }
+                ) {
+                    is ApkDownloadResult.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                updateState = UpdateUiState.ReadyToInstall(
+                                    release = release,
+                                    file = result.file,
+                                    sha256Verified = result.sha256Verified,
+                                ),
+                            )
+                        }
+                    }
+
+                    is ApkDownloadResult.Failure -> {
+                        _uiState.update {
+                            it.copy(
+                                updateState = UpdateUiState.Error(result.message, release = release),
+                            )
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                _uiState.update {
+                    it.copy(updateState = UpdateUiState.UpdateAvailable(release))
+                }
+                throw cancelled
+            } finally {
+                updateDownloadJob = null
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+    }
+
+    fun setInstallError(message: String?) {
+        _uiState.update { it.copy(installError = message) }
+    }
+
     override fun onCleared() {
+        updateDownloadJob?.cancel()
         domainCaptureBuffer.stop()
         usqueRegistrar.terminateImmediately()
         super.onCleared()

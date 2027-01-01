@@ -46,8 +46,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.SmartDnsCheckResult
+import dev.snrtease.snapper.data.SmartDnsCatalogEntry
+import dev.snrtease.snapper.data.SmartDnsCatalogValidator
 import dev.snrtease.snapper.data.SmartDnsProfile
 import dev.snrtease.snapper.data.SmartDnsProtocol
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -55,6 +60,12 @@ fun SmartDnsScreen(
     state: SnapperUiState,
     onBack: () -> Unit,
     onReloadConfig: () -> Unit,
+    onCatalogUrlChange: (String) -> Unit,
+    onResetCatalogUrl: () -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onCheckCatalogEntry: (SmartDnsCatalogEntry) -> Unit,
+    onAddCatalogEntry: (SmartDnsCatalogEntry) -> Unit,
+    onUpdateProfileFromCatalog: (SmartDnsCatalogEntry) -> Unit,
     onStartAddProfile: () -> Unit,
     onEditProfile: (SmartDnsProfile) -> Unit,
     onCancelEdit: () -> Unit,
@@ -171,6 +182,25 @@ fun SmartDnsScreen(
                     onOpenCapture = { onOpenCaptureForProfile(form.editingId) },
                 )
             }
+
+            SmartDnsCatalogSection(
+                state = state,
+                border = border,
+                onCatalogUrlChange = onCatalogUrlChange,
+                onResetCatalogUrl = onResetCatalogUrl,
+                onRefreshCatalog = onRefreshCatalog,
+                onCheckCatalogEntry = onCheckCatalogEntry,
+                onAddCatalogEntry = onAddCatalogEntry,
+                onUpdateProfileFromCatalog = onUpdateProfileFromCatalog,
+            )
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            Text(
+                text = "Ваши профили",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
 
             if (state.smartDnsProfiles.isEmpty() && !form.isOpen) {
                 OutlinedCard(
@@ -567,9 +597,265 @@ private fun SmartDnsFormCard(
                     Text("Сохранить")
                 }
                 OutlinedButton(onClick = onCancel) {
-                    Text("Отмена")
+                    Text("Отмена", maxLines = 1, softWrap = false)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SmartDnsCatalogSection(
+    state: SnapperUiState,
+    border: BorderStroke,
+    onCatalogUrlChange: (String) -> Unit,
+    onResetCatalogUrl: () -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onCheckCatalogEntry: (SmartDnsCatalogEntry) -> Unit,
+    onAddCatalogEntry: (SmartDnsCatalogEntry) -> Unit,
+    onUpdateProfileFromCatalog: (SmartDnsCatalogEntry) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val cache = state.smartDnsCatalogCache
+    val catalog = cache.catalog
+    val existingIds = state.smartDnsProfiles.map { it.id }.toSet()
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = border,
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Каталог Smart DNS",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = "Записи каталога — сторонние серверы, не принадлежат Snapper и видят домены запросов. Добавляются всегда выключенными.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+
+            OutlinedTextField(
+                value = state.catalogUrlInput,
+                onValueChange = onCatalogUrlChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("HTTPS URL каталога") },
+                singleLine = true,
+                isError = state.catalogUrlError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            if (state.catalogUrlError != null) {
+                Text(
+                    text = state.catalogUrlError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onRefreshCatalog,
+                    enabled = !state.isRefreshingCatalog,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = if (state.isRefreshingCatalog) "Загрузка…" else "Обновить",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (state.catalogUrlInput.trim() != SmartDnsCatalogValidator.DEFAULT_CATALOG_URL) {
+                    OutlinedButton(
+                        onClick = onResetCatalogUrl,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text("Сбросить", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+
+            val metaParts = buildList {
+                if (catalog.updatedAt.isNotBlank()) add("updatedAt: ${catalog.updatedAt}")
+                if (cache.lastFetchedAtEpochMs > 0L) {
+                    add("кэш: ${formatCatalogDate(cache.lastFetchedAtEpochMs)}")
+                }
+            }
+            if (metaParts.isNotEmpty()) {
+                Text(
+                    text = metaParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            if (state.catalogStatusMessage != null) {
+                Text(
+                    text = state.catalogStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.primary,
+                )
+            }
+            if (state.catalogError != null) {
+                Text(
+                    text = state.catalogError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+
+            if (catalog.entries.isEmpty()) {
+                Text(
+                    text = "Каталог пока пуст — добавьте свой DoT/DoH профиль вручную или укажите свой HTTPS-каталог.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            } else {
+                for (entry in catalog.entries) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    SmartDnsCatalogEntryItem(
+                        entry = entry,
+                        alreadyAdded = entry.id in existingIds,
+                        checkState = state.catalogCheckStates[entry.id] ?: SmartDnsCheckUiState.Idle,
+                        onCheck = { onCheckCatalogEntry(entry) },
+                        onAdd = { onAddCatalogEntry(entry) },
+                        onUpdateExisting = { onUpdateProfileFromCatalog(entry) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartDnsCatalogEntryItem(
+    entry: SmartDnsCatalogEntry,
+    alreadyAdded: Boolean,
+    checkState: SmartDnsCheckUiState,
+    onCheck: () -> Unit,
+    onAdd: () -> Unit,
+    onUpdateExisting: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val protocolLabel = when (entry.protocol) {
+        SmartDnsProtocol.DOT -> "DoT"
+        SmartDnsProtocol.DOH -> "DoH"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = entry.name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = "$protocolLabel · ${entry.server}",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val details = buildList {
+            add("Доменов: ${entry.domains.size}")
+            if (entry.apps.isNotEmpty()) add("Приложений: ${entry.apps.size}")
+            if (entry.verifiedAt.isNotBlank()) add("проверено: ${entry.verifiedAt}")
+        }
+        Text(
+            text = details.joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        if (entry.note.isNotBlank()) {
+            Text(
+                text = entry.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+
+        when (checkState) {
+            SmartDnsCheckUiState.Idle -> Unit
+            SmartDnsCheckUiState.Checking -> Text(
+                text = "Проверка DNS…",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+
+            is SmartDnsCheckUiState.Done -> when (val result = checkState.result) {
+                is SmartDnsCheckResult.Alive -> Text(
+                    text = "жив · ${result.latencyMs} мс (${result.rcodeName})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.primary,
+                )
+
+                SmartDnsCheckResult.Timeout -> Text(
+                    text = "таймаут",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+
+                is SmartDnsCheckResult.TlsError -> Text(
+                    text = "ошибка TLS: ${result.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+
+                is SmartDnsCheckResult.Error -> Text(
+                    text = "ошибка: ${result.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onCheck,
+                enabled = checkState != SmartDnsCheckUiState.Checking,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text("Проверить", maxLines = 1, softWrap = false)
+            }
+            if (alreadyAdded) {
+                OutlinedButton(
+                    onClick = onUpdateExisting,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text("Обновить", maxLines = 1, softWrap = false)
+                }
+            } else {
+                Button(
+                    onClick = onAdd,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text("Добавить", maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+private fun formatCatalogDate(epochMs: Long): String {
+    val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+    return formatter.format(Date(epochMs))
 }

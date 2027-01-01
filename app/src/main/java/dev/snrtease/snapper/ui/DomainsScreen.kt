@@ -132,7 +132,7 @@ fun DomainsScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Быстрые пресеты",
+                        text = "Быстрые пресеты (WARP)",
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.onSurfaceVariant,
                     )
@@ -140,7 +140,7 @@ fun DomainsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        state.presets.forEach { preset ->
+                        state.warpPresets.forEach { preset ->
                             val isApplied = preset.packages.all { it in state.rules.selectedPackages } &&
                                 preset.domains.all { it in state.rules.customDomains }
                             OutlinedButton(
@@ -159,18 +159,22 @@ fun DomainsScreen(
                                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                 },
                             ) {
-                                Text(if (isApplied) "✓ ${preset.title}" else "+ ${preset.title}")
+                                Text(
+                                    text = if (isApplied) "✓ ${preset.title}" else "+ ${preset.title}",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                         OutlinedButton(onClick = onOpenCapture) {
-                            Text("Поймать домены")
+                            Text("Поймать домены", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(onClick = onOpenSmartDns) {
-                            Text("Smart DNS")
+                            Text("Smart DNS", maxLines = 1, softWrap = false)
                         }
                     }
                     Text(
-                        text = "Пресеты добавляют правила в WARP (YouTube: приложение + 4 домена; Brawl Stars: только приложение). Обход геоблока Supercell — через Smart DNS.",
+                        text = "WARP подходит для YouTube (приложение + 4 домена). Brawl Stars: геоблок Supercell не снимается WARP (loc=RU) — используйте Smart DNS.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )

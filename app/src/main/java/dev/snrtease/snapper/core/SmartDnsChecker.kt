@@ -2,6 +2,7 @@ package dev.snrtease.snapper.core
 
 import dev.snrtease.snapper.config.SmartDnsParser
 import dev.snrtease.snapper.data.SmartDnsProfile
+import dev.snrtease.snapper.data.SmartDnsProtocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,8 +42,15 @@ class SmartDnsChecker(
     private val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
     private val probeDomain: String = DEFAULT_PROBE_DOMAIN,
 ) {
-    suspend fun check(profile: SmartDnsProfile): SmartDnsCheckResult = withContext(Dispatchers.IO) {
-        val parsed = SmartDnsParser.parse(profile.protocol, profile.server)
+    suspend fun check(profile: SmartDnsProfile): SmartDnsCheckResult =
+        check(profile.protocol, profile.server, profile.id)
+
+    suspend fun check(
+        protocol: SmartDnsProtocol,
+        server: String,
+        idHint: String = server,
+    ): SmartDnsCheckResult = withContext(Dispatchers.IO) {
+        val parsed = SmartDnsParser.parse(protocol, server)
         val endpoint = when (parsed) {
             is SmartDnsParser.ParseResult.Valid -> parsed.endpoint
             is SmartDnsParser.ParseResult.Invalid -> {
@@ -50,7 +58,7 @@ class SmartDnsChecker(
             }
         }
 
-        val txId = ((System.nanoTime() xor profile.id.hashCode().toLong()) and 0xFFFF).toInt()
+        val txId = ((System.nanoTime() xor idHint.hashCode().toLong()) and 0xFFFF).toInt()
         val query = try {
             buildDnsQuery(probeDomain, txId)
         } catch (error: IllegalArgumentException) {

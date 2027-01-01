@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -33,7 +34,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.snrtease.snapper.R
+import dev.snrtease.snapper.core.AppReleaseInfo
 import dev.snrtease.snapper.core.TunnelStatus
+import java.io.File
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +52,11 @@ fun HomeScreen(
     onOpenDomains: () -> Unit,
     onOpenCapture: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (AppReleaseInfo) -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onInstallUpdate: (File, Boolean) -> Unit,
+    onOpenReleaseInBrowser: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val border = BorderStroke(1.dp, colors.outlineVariant)
@@ -376,13 +385,246 @@ fun HomeScreen(
                             )
                         }
                         OutlinedButton(onClick = onOpenBatterySettings) {
-                            Text("Настроить")
+                            Text("Настроить", maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
+
+            // About & GitHub Releases updater card
+            AppUpdateCard(
+                state = state,
+                border = border,
+                onCheckUpdates = onCheckUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onCancelUpdateDownload = onCancelUpdateDownload,
+                onInstallUpdate = onInstallUpdate,
+                onOpenReleaseInBrowser = onOpenReleaseInBrowser,
+            )
         }
     }
+}
+
+@Composable
+private fun AppUpdateCard(
+    state: SnapperUiState,
+    border: BorderStroke,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (AppReleaseInfo) -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onInstallUpdate: (File, Boolean) -> Unit,
+    onOpenReleaseInBrowser: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val updateState = state.updateState
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        border = border,
+        colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "О приложении и обновления",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Версия ${state.currentVersionName} (${state.currentVersionCode})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    enabled = updateState !is UpdateUiState.Checking && updateState !is UpdateUiState.Downloading,
+                ) {
+                    Text(
+                        text = if (updateState is UpdateUiState.Checking) "Проверка…" else "Проверить",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+
+            when (updateState) {
+                UpdateUiState.Idle -> {
+                    Text(
+                        text = "Ручная проверка релизов в GitHub Releases",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                UpdateUiState.Checking -> {
+                    Text(
+                        text = "Запрос к GitHub Releases…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+
+                is UpdateUiState.UpToDate -> {
+                    Text(
+                        text = "У вас актуальная версия (${updateState.currentVersion})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.primary,
+                    )
+                }
+
+                is UpdateUiState.UpdateAvailable -> {
+                    val release = updateState.release
+                    val dateLabel = release.publishedAt.take(10)
+                    val sizeLabel = release.apkAsset?.sizeBytes?.takeIf { it > 0 }?.let(::formatBytes)
+                    Text(
+                        text = buildString {
+                            append("Доступна версия ${release.version}")
+                            if (dateLabel.isNotEmpty()) append(" · $dateLabel")
+                            if (sizeLabel != null) append(" · $sizeLabel")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.primary,
+                    )
+                    if (release.body.isNotBlank()) {
+                        Text(
+                            text = release.body.lines().take(6).joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                    if (release.expectedSha256 == null) {
+                        Text(
+                            text = "SHA-256 не указана в релизе — перед установкой будет предупреждение.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (release.apkAsset != null) {
+                            Button(
+                                onClick = { onDownloadUpdate(release) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Скачать", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (release.htmlUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onOpenReleaseInBrowser(release.htmlUrl) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("В браузере", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+
+                is UpdateUiState.Downloading -> {
+                    val downloaded = formatBytes(updateState.downloadedBytes)
+                    val total = if (updateState.totalBytes > 0) formatBytes(updateState.totalBytes) else "?"
+                    val progress = if (updateState.totalBytes > 0) {
+                        (updateState.downloadedBytes.toFloat() / updateState.totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
+                    Text(
+                        text = if (progress != null) {
+                            "Скачивание: ${(progress * 100).toInt()}% ($downloaded / $total)"
+                        } else {
+                            "Скачивание: $downloaded"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                    OutlinedButton(onClick = onCancelUpdateDownload) {
+                        Text("Отмена", maxLines = 1, softWrap = false)
+                    }
+                }
+
+                is UpdateUiState.ReadyToInstall -> {
+                    val release = updateState.release
+                    Text(
+                        text = if (updateState.sha256Verified) {
+                            "APK ${release.version} скачан и проверен по SHA-256."
+                        } else {
+                            "APK ${release.version} скачан без проверки SHA-256."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updateState.sha256Verified) colors.primary else colors.error,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { onInstallUpdate(updateState.file, updateState.sha256Verified) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Установить", maxLines = 1, softWrap = false)
+                        }
+                        if (release.htmlUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onOpenReleaseInBrowser(release.htmlUrl) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("В браузере", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+
+                is UpdateUiState.Error -> {
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                    )
+                    val fallbackRelease = updateState.release
+                    if (fallbackRelease != null && fallbackRelease.htmlUrl.isNotBlank()) {
+                        OutlinedButton(onClick = { onOpenReleaseInBrowser(fallbackRelease.htmlUrl) }) {
+                            Text("Открыть в браузере", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            if (!state.installError.isNullOrBlank()) {
+                Text(
+                    text = state.installError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes Б"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.0f КБ", kb)
+    val mb = kb / 1024.0
+    return String.format(Locale.US, "%.1f МБ", mb)
 }
 
 @Composable
