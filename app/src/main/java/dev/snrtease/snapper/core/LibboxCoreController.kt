@@ -10,6 +10,9 @@ import android.system.OsConstants
 import android.util.Log
 import dev.snrtease.snapper.config.ConfigBuilder
 import dev.snrtease.snapper.data.RuleRepository
+import dev.snrtease.snapper.data.UpstreamMode
+import dev.snrtease.snapper.data.UpstreamRepository
+import dev.snrtease.snapper.data.UsqueTransport
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
@@ -54,17 +57,16 @@ interface LibboxPlatformHost {
 }
 
 /**
- * [CoreController] backed by `sing-box 1.14.13` (`app/libs/libbox.aar`) and local `usque` SOCKS5
- * upstream (Step 8).
- *
- * Startup order: start [usqueController] on `127.0.0.1:1080` first, then read current rules from
- * [ruleRepository] and start `libbox`. On failure, rolls back both cleanly.
+ * [CoreController] backed by `sing-box 1.14.13` (`app/libs/libbox.aar`) with selectable upstream:
+ * - [UpstreamMode.USQUE]: starts local `libusque.so` on `127.0.0.1:1080` first, then starts `libbox`.
+ * - [UpstreamMode.VLESS] / [UpstreamMode.SOCKS5]: native `sing-box` outbound; `libusque.so` is never started.
  */
 class LibboxCoreController(
     context: Context,
     private val host: LibboxPlatformHost,
     private val usqueController: UsqueController,
     private val ruleRepository: RuleRepository,
+    private val upstreamRepository: UpstreamRepository,
 ) : CoreController {
 
     private val appContext = context.applicationContext
@@ -82,6 +84,9 @@ class LibboxCoreController(
 
     @Volatile
     private var myTunName: String? = null
+
+    @Volatile
+    private var activeUsqueTransport: UsqueTransport? = null
 
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val localDnsTransport = AndroidLocalDNSTransport { underlyingNetwork }
@@ -234,13 +239,27 @@ class LibboxCoreController(
         }
         _status.value = TunnelStatus.Connecting
         try {
-            usqueController.start()
+            val rules = ruleRepository.rules.first()
+            val upstream = upstreamRepository.settings.first()
+            val configJson = ConfigBuilder.build(rules, upstream)
+
+            if (upstream.mode == UpstreamMode.USQUE) {
+                usqueController.configureTransport(upstream.usqueTransport)
+                usqueController.start()
+                activeUsqueTransport = upstream.usqueTransport
+            } else {
+                // Native sing-box upstream: never launch libusque.so.
+                if (usqueController.isRunning.value) {
+                    usqueController.stop()
+                }
+                activeUsqueTransport = null
+            }
+
             LibboxRuntime.ensureSetup(appContext)
             val server = commandServer ?: Libbox.newCommandServer(serverHandler, platformInterface).also {
                 it.start()
                 commandServer = it
             }
-            val configJson = buildConfigJson()
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
         } catch (cancelled: CancellationException) {
@@ -248,7 +267,7 @@ class LibboxCoreController(
             _status.value = TunnelStatus.Disconnected
             throw cancelled
         } catch (error: Exception) {
-            Log.e(TAG, "Failed to start libbox core", error)
+            Log.e(TAG, "Failed to start libbox core: ${error.javaClass.simpleName}")
             closeResourcesSafely()
             _status.value = TunnelStatus.Error(error.message ?: error.javaClass.simpleName)
         }
@@ -266,23 +285,33 @@ class LibboxCoreController(
         }
         _status.value = TunnelStatus.Connecting
         try {
-            if (!usqueController.isRunning.value) {
-                usqueController.start()
+            val rules = ruleRepository.rules.first()
+            val upstream = upstreamRepository.settings.first()
+            val configJson = ConfigBuilder.build(rules, upstream)
+
+            if (upstream.mode == UpstreamMode.USQUE) {
+                val previousTransport = activeUsqueTransport
+                usqueController.configureTransport(upstream.usqueTransport)
+                when {
+                    !usqueController.isRunning.value -> usqueController.start()
+                    previousTransport != upstream.usqueTransport -> usqueController.restart()
+                }
+                activeUsqueTransport = upstream.usqueTransport
+            } else {
+                if (usqueController.isRunning.value) {
+                    usqueController.stop()
+                }
+                activeUsqueTransport = null
             }
-            val configJson = buildConfigJson()
+
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.e(TAG, "Failed to reload libbox config", error)
+            Log.e(TAG, "Failed to reload libbox config: ${error.javaClass.simpleName}")
             _status.value = TunnelStatus.Error(error.message ?: error.javaClass.simpleName)
         }
-    }
-
-    private suspend fun buildConfigJson(): String {
-        val rules = ruleRepository.rules.first()
-        return ConfigBuilder.build(rules)
     }
 
     private suspend fun closeResourcesSafely() {
@@ -296,8 +325,11 @@ class LibboxCoreController(
                 .onFailure { Log.w(TAG, "commandServer.close failed: ${it.message}") }
         }
         host.closeTunDescriptor()
-        runCatching { usqueController.stop() }
-            .onFailure { Log.w(TAG, "usqueController.stop failed: ${it.message}") }
+        if (usqueController.isRunning.value || activeUsqueTransport != null) {
+            runCatching { usqueController.stop() }
+                .onFailure { Log.w(TAG, "usqueController.stop failed: ${it.message}") }
+        }
+        activeUsqueTransport = null
         underlyingNetwork = null
         myTunName = null
     }

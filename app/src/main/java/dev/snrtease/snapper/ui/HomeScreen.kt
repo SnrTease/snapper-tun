@@ -42,8 +42,7 @@ fun HomeScreen(
     onToggleVpn: (Boolean) -> Unit,
     onReloadConfig: () -> Unit,
     onCheckTrace: () -> Unit,
-    onRegisterWarp: () -> Unit,
-    onImportWarpConfig: () -> Unit,
+    onOpenUpstream: () -> Unit,
     onOpenApps: () -> Unit,
     onOpenDomains: () -> Unit,
     onOpenCapture: () -> Unit,
@@ -129,102 +128,38 @@ fun HomeScreen(
                 }
             }
 
-            // WARP config card: register directly or import an existing config.json without dropping active VPN
+            // Upstream selector entry card
             OutlinedCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenUpstream),
                 border = border,
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = if (state.isWarpConfigured) colors.surface else colors.surfaceVariant,
-                ),
+                colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val busy = state.isRegisteringWarp || state.isImportingWarpConfig
-                    if (!state.isWarpConfigured) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Регистрация WARP",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    text = "Создайте config.json (без отключения текущего VPN) или импортируйте готовый файл",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                            Button(
-                                onClick = onRegisterWarp,
-                                enabled = !busy,
-                            ) {
-                                Text(if (state.isRegisteringWarp) "Регистрация…" else "Создать")
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = onImportWarpConfig,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                if (state.isImportingWarpConfig) {
-                                    "Импорт…"
-                                } else {
-                                    "Импортировать config.json"
-                                },
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "Конфиг WARP",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Text(
-                                    text = state.warpConfigMessage ?: "config.json готов",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (state.warpConfigMessage != null) {
-                                        colors.primary
-                                    } else {
-                                        colors.onSurfaceVariant
-                                    },
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = onImportWarpConfig,
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    if (state.isImportingWarpConfig) {
-                                        "Импорт…"
-                                    } else {
-                                        "Импортировать config.json"
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    if (state.warpRegisterError != null) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = state.warpRegisterError,
+                            text = "Upstream",
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = state.upstreamSummary,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
+                            color = colors.onSurfaceVariant,
                         )
                     }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -270,7 +205,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Проверка выхода (trace)",
+                            text = "Проверка выхода и скорости",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium,
                         )
@@ -292,9 +227,9 @@ fun HomeScreen(
                         TraceUiState.Idle -> {
                             Text(
                                 text = if (state.isTunnelActive) {
-                                    "Нажмите «Проверить» для запроса к 127.0.0.1:1080"
+                                    "Нажмите «Проверить» (trace + загрузка 128 КБ через выбранный upstream)"
                                 } else {
-                                    "Включите туннель, чтобы проверить warp / loc / colo"
+                                    "Включите туннель для проверки trace и загрузки >= 100 КБ"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
@@ -303,7 +238,7 @@ fun HomeScreen(
 
                         TraceUiState.Checking -> {
                             Text(
-                                text = "Выполняется запрос…",
+                                text = "Выполняется проверка trace и загрузка 128 КБ…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -321,6 +256,25 @@ fun HomeScreen(
                                 fontFamily = FontFamily.Monospace,
                                 color = colors.onSurfaceVariant,
                             )
+                            val throughput = traceState.trace.throughput
+                            if (throughput != null) {
+                                val downloadedKb = throughput.bytesDownloaded / 1024
+                                val targetKb = throughput.targetBytes / 1024
+                                if (throughput.ok) {
+                                    Text(
+                                        text = "Загрузка: $downloadedKb КБ за ${throughput.elapsedMs} мс (${throughput.speedKBps} КБ/с) — OK",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.primary,
+                                    )
+                                } else {
+                                    val detail = throughput.errorMessage?.let { " ($it)" }.orEmpty()
+                                    Text(
+                                        text = "Загрузка: $downloadedKb/$targetKb КБ за ${throughput.elapsedMs} мс$detail",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.error,
+                                    )
+                                }
+                            }
                         }
 
                         is TraceUiState.Error -> {

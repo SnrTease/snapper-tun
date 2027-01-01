@@ -101,4 +101,35 @@ class TraceCheckerTest {
             TraceChecker.parseTrace(mixed),
         )
     }
+
+    @Test
+    fun evaluatesThroughputPassingAbove100KbAndFailingOn24KbCutoff() {
+        val okResult = TraceChecker.evaluateThroughput(
+            bytesDownloaded = 131_072,
+            targetBytes = 131_072,
+            minRequiredBytes = 102_400,
+            elapsedMs = 500L,
+        )
+        assertTrue(okResult.ok)
+        assertEquals(256, okResult.speedKBps)
+
+        val truncated = TraceChecker.evaluateThroughput(
+            bytesDownloaded = 23_786,
+            targetBytes = 131_072,
+            minRequiredBytes = 102_400,
+            elapsedMs = 6_000L,
+        )
+        assertEquals(false, truncated.ok)
+        assertTrue(truncated.errorMessage?.contains("23 КБ") == true)
+
+        val errored = TraceChecker.evaluateThroughput(
+            bytesDownloaded = 131_072,
+            targetBytes = 131_072,
+            minRequiredBytes = 102_400,
+            elapsedMs = 1_000L,
+            errorMessage = "timeout",
+        )
+        assertEquals(false, errored.ok)
+        assertEquals("timeout", errored.errorMessage)
+    }
 }

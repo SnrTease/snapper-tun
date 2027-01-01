@@ -1,5 +1,6 @@
 package dev.snrtease.snapper.core
 
+import dev.snrtease.snapper.data.UsqueTransport
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -13,6 +14,9 @@ data class UsqueConfig(
     val restartBackoffMs: Long = DEFAULT_RESTART_BACKOFF_MS,
     val maxRestartAttempts: Int = DEFAULT_MAX_RESTART_ATTEMPTS,
     val sniAddress: String? = null,
+    val useHttp2: Boolean = false,
+    val noTunnelIpv6: Boolean = false,
+    val dnsServers: List<String> = emptyList(),
 ) {
     init {
         require(host.isNotBlank()) { "host must not be blank" }
@@ -39,6 +43,8 @@ data class UsqueConfig(
 interface UsqueController {
     val config: UsqueConfig
     val isRunning: StateFlow<Boolean>
+
+    fun configureTransport(transport: UsqueTransport) = Unit
 
     suspend fun start()
 

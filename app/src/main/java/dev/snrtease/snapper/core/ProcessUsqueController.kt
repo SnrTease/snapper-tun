@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.system.Os
 import android.util.Log
+import dev.snrtease.snapper.data.UsqueTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,18 @@ class ProcessUsqueController(
     override val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
     @Volatile
+    private var selectedTransport: UsqueTransport = if (config.useHttp2) {
+        UsqueTransport.HTTP2
+    } else {
+        UsqueTransport.HTTP3
+    }
+
+    @Volatile
     private var activeProcess: Process? = null
+
+    override fun configureTransport(transport: UsqueTransport) {
+        selectedTransport = transport
+    }
     private var outputDrainJob: Job? = null
     private var watcherJob: Job? = null
 
@@ -197,18 +209,47 @@ class ProcessUsqueController(
 
         stopInternal()
 
+        val transport = selectedTransport
+        val effectiveConfig = when (transport) {
+            UsqueTransport.HTTP3 -> config.copy(
+                useHttp2 = false,
+                noTunnelIpv6 = false,
+                dnsServers = emptyList(),
+            )
+
+            UsqueTransport.HTTP2 -> config.copy(
+                useHttp2 = true,
+                noTunnelIpv6 = true,
+                dnsServers = listOf(HTTP2_DEFAULT_DNS),
+            )
+        }
+
         val cmd = buildList {
             add(bin.absolutePath)
             add("-c"); add(cfg.absolutePath)
             add("socks")
-            add("-b"); add(config.host)
-            add("-p"); add(config.port.toString())
-            val sni = config.sniAddress?.trim()
+            add("-b"); add(effectiveConfig.host)
+            add("-p"); add(effectiveConfig.port.toString())
+            if (effectiveConfig.useHttp2) {
+                add("--http2")
+            }
+            if (effectiveConfig.noTunnelIpv6) {
+                add("-S")
+            }
+            for (dns in effectiveConfig.dnsServers) {
+                if (dns.isNotBlank()) {
+                    add("-d"); add(dns.trim())
+                }
+            }
+            val sni = effectiveConfig.sniAddress?.trim()
             if (!sni.isNullOrEmpty()) {
                 add("-s"); add(sni)
             }
         }
-        Log.i(TAG, "Starting usque SOCKS5 on ${config.host}:${config.port} (attempt=${restartAttempt + 1})")
+        Log.i(
+            TAG,
+            "Starting usque SOCKS5 on ${effectiveConfig.host}:${effectiveConfig.port} (transport=$transport, attempt=${restartAttempt + 1})",
+        )
 
         val process = try {
             ProcessBuilder(cmd)
@@ -437,6 +478,7 @@ class ProcessUsqueController(
         const val OWNER_DIR_MODE = 448 // 0700
         const val OWNER_READ_WRITE_MODE = 384 // 0600
         const val DEFAULT_SNI_ADDRESS = "cloudflare.com"
+        const val HTTP2_DEFAULT_DNS = "1.1.1.1"
 
         const val REGISTER_TIMEOUT_MS = 25_000L
         const val READINESS_POLL_MS = 150L
