@@ -11,5 +11,6 @@
 .cxx/
 *.keystore
 *.jks
+keystore.properties
 app/libs/*.aar
 app/src/main/jniLibs/**/*.so
