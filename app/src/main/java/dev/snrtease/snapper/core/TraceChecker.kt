@@ -7,6 +7,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.TimeUnit
 
@@ -68,7 +69,11 @@ class TraceChecker(
             )
         }
 
-        val traceResult = fetchTrace(proxy)
+        var traceResult = fetchTrace(proxy)
+        // First request after starting `usque` often wakes it from `Tunnel idle`, so retry once on timeout.
+        if (traceResult is TraceCheckResult.Failure && traceResult.cause is SocketTimeoutException) {
+            traceResult = fetchTrace(proxy)
+        }
         val trace = when (traceResult) {
             is TraceCheckResult.Success -> traceResult.trace
             is TraceCheckResult.Failure -> return@withContext traceResult
@@ -189,8 +194,8 @@ class TraceChecker(
         const val DEFAULT_DOWNLOAD_BYTES = 131_072 // 128 KiB
         const val MIN_REQUIRED_BYTES = 100 * 1024 // 100 KiB
         const val DEFAULT_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=$DEFAULT_DOWNLOAD_BYTES"
-        const val DEFAULT_CONNECT_TIMEOUT_MS = 5_000
-        const val DEFAULT_READ_TIMEOUT_MS = 5_000
+        const val DEFAULT_CONNECT_TIMEOUT_MS = 8_000
+        const val DEFAULT_READ_TIMEOUT_MS = 8_000
         const val DEFAULT_DOWNLOAD_READ_TIMEOUT_MS = 8_000
 
         private val REQUIRED_KEYS = listOf("warp", "loc", "colo", "ip")
