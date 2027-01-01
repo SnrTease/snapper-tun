@@ -1,5 +1,6 @@
 package dev.snrtease.snapper.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -140,8 +141,25 @@ fun DomainsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         state.presets.forEach { preset ->
-                            OutlinedButton(onClick = { onApplyPreset(preset) }) {
-                                Text("+ ${preset.title}")
+                            val isApplied = preset.packages.all { it in state.rules.selectedPackages } &&
+                                preset.domains.all { it in state.rules.customDomains }
+                            OutlinedButton(
+                                onClick = {
+                                    onApplyPreset(preset)
+                                    val msg = if (isApplied) {
+                                        "Пресет «${preset.title}» уже добавлен"
+                                    } else {
+                                        buildString {
+                                            append("Добавлен «${preset.title}»")
+                                            if (preset.packages.isNotEmpty() || preset.domains.isNotEmpty()) {
+                                                append(" (приложений: ${preset.packages.size}, доменов: ${preset.domains.size})")
+                                            }
+                                        }
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                },
+                            ) {
+                                Text(if (isApplied) "✓ ${preset.title}" else "+ ${preset.title}")
                             }
                         }
                         OutlinedButton(onClick = onOpenCapture) {
@@ -152,7 +170,7 @@ fun DomainsScreen(
                         }
                     }
                     Text(
-                        text = "Brawl Stars: обход геоблока Supercell — через Smart DNS, а не через WARP.",
+                        text = "Пресеты добавляют правила в WARP (YouTube: приложение + 4 домена; Brawl Stars: только приложение). Обход геоблока Supercell — через Smart DNS.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )

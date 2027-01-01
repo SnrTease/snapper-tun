@@ -527,6 +527,22 @@ class SnapperViewModel(
 
     fun addCapturedDomain(domain: String) {
         val targetId = _uiState.value.captureTargetSmartDnsId
+        val normalized = DomainNormalizer.normalize(domain)
+        if (targetId != null && normalized != null) {
+            // Keep an open edit form in sync so tapping "Сохранить" later does not erase captured domains.
+            _uiState.update { state ->
+                val form = state.smartDnsForm
+                if (form.isOpen && form.editingId == targetId) {
+                    state.copy(
+                        smartDnsForm = form.copy(
+                            domains = (form.domains + normalized).sorted().toSet(),
+                        ),
+                    )
+                } else {
+                    state
+                }
+            }
+        }
         viewModelScope.launch {
             if (targetId != null) {
                 smartDnsRepository.addDomain(targetId, domain)
