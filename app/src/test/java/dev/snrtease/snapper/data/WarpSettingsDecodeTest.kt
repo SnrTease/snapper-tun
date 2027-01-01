@@ -6,7 +6,7 @@ import org.junit.Test
 class WarpSettingsDecodeTest {
 
     @Test
-    fun ignoresLegacyRemovedFieldsAndPreservesUsqueTransport() {
+    fun ignoresLegacyRemovedFieldsAndDefaultsSniToYandexRu() {
         val legacyVlessJson = """
             {
               "mode": "VLESS",
@@ -22,14 +22,41 @@ class WarpSettingsDecodeTest {
         """.trimIndent()
 
         val decoded = WarpSettingsRepository.decodeSettings(legacyVlessJson)
-        assertEquals(WarpSettings(usqueTransport = UsqueTransport.HTTP2), decoded)
+        assertEquals(
+            WarpSettings(
+                usqueTransport = UsqueTransport.HTTP2,
+                sniAddress = "yandex.ru",
+            ),
+            decoded,
+        )
     }
 
     @Test
-    fun fallsBackToHttp3OnMissingOrCorruptedJson() {
+    fun normalizesValidSniAndFallsBackOnBlankOrInvalidSni() {
+        val valid = """{"usqueTransport":"HTTP3","sniAddress":"https://WWW.Cloudflare.com./"}"""
+        assertEquals(
+            WarpSettings(usqueTransport = UsqueTransport.HTTP3, sniAddress = "cloudflare.com"),
+            WarpSettingsRepository.decodeSettings(valid),
+        )
+
+        val invalid = """{"usqueTransport":"HTTP2","sniAddress":"not a domain"}"""
+        assertEquals(
+            WarpSettings(usqueTransport = UsqueTransport.HTTP2, sniAddress = "yandex.ru"),
+            WarpSettingsRepository.decodeSettings(invalid),
+        )
+
+        val blank = """{"usqueTransport":"HTTP3","sniAddress":"   "}"""
+        assertEquals(
+            WarpSettings(usqueTransport = UsqueTransport.HTTP3, sniAddress = "yandex.ru"),
+            WarpSettingsRepository.decodeSettings(blank),
+        )
+    }
+
+    @Test
+    fun fallsBackToDefaultsOnMissingOrCorruptedJson() {
         val legacySocksJson = """{"mode":"SOCKS5","socks5":{"server":"198.51.100.1","serverPort":1080}}"""
         assertEquals(
-            WarpSettings(usqueTransport = UsqueTransport.HTTP3),
+            WarpSettings(usqueTransport = UsqueTransport.HTTP3, sniAddress = "yandex.ru"),
             WarpSettingsRepository.decodeSettings(legacySocksJson),
         )
         assertEquals(WarpSettings(), WarpSettingsRepository.decodeSettings(null))

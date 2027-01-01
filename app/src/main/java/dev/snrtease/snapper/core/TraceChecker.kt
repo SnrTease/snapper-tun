@@ -185,7 +185,7 @@ class TraceChecker(
     }
 
     companion object {
-        const val DEFAULT_TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace/"
+        const val DEFAULT_TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
         const val DEFAULT_DOWNLOAD_BYTES = 131_072 // 128 KiB
         const val MIN_REQUIRED_BYTES = 100 * 1024 // 100 KiB
         const val DEFAULT_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=$DEFAULT_DOWNLOAD_BYTES"

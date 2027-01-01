@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.snrtease.snapper.config.DomainNormalizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -29,10 +30,17 @@ enum class UsqueTransport {
 @Serializable
 data class WarpSettings(
     val usqueTransport: UsqueTransport = UsqueTransport.HTTP3,
-)
+    val sniAddress: String = DEFAULT_SNI_ADDRESS,
+) {
+    companion object {
+        const val DEFAULT_SNI_ADDRESS = "yandex.ru"
+        const val ALT_SNI_CLOUDFLARE = "cloudflare.com"
+        val SNI_PRESETS = listOf(DEFAULT_SNI_ADDRESS, ALT_SNI_CLOUDFLARE)
+    }
+}
 
 /**
- * Minimal private DataStore repository for local `usque` transport preference (`HTTP/3` vs `HTTP/2`).
+ * Minimal private DataStore repository for local `usque` settings (`HTTP/3` vs `HTTP/2`, SNI).
  */
 class WarpSettingsRepository(
     private val dataStore: DataStore<Preferences>,
@@ -49,6 +57,16 @@ class WarpSettingsRepository(
         }
     }
 
+    suspend fun setSniAddress(rawDomain: String): String? {
+        val normalized = DomainNormalizer.normalize(rawDomain) ?: return null
+        dataStore.edit { preferences ->
+            val current = decodeSettings(preferences[SETTINGS_KEY])
+            val updated = current.copy(sniAddress = normalized)
+            preferences[SETTINGS_KEY] = settingsJson.encodeToString(WarpSettings.serializer(), updated)
+        }
+        return normalized
+    }
+
     companion object {
         private val SETTINGS_KEY = stringPreferencesKey("upstream_settings_json")
 
@@ -59,13 +77,16 @@ class WarpSettingsRepository(
 
         internal fun decodeSettings(rawJson: String?): WarpSettings {
             if (rawJson.isNullOrBlank()) return WarpSettings()
-            return try {
+            val decoded = try {
                 settingsJson.decodeFromString(WarpSettings.serializer(), rawJson)
             } catch (_: SerializationException) {
-                WarpSettings()
+                return WarpSettings()
             } catch (_: IllegalArgumentException) {
-                WarpSettings()
+                return WarpSettings()
             }
+            val safeSni = DomainNormalizer.normalize(decoded.sniAddress)
+                ?: WarpSettings.DEFAULT_SNI_ADDRESS
+            return decoded.copy(sniAddress = safeSni)
         }
 
         fun create(context: Context): WarpSettingsRepository =

@@ -75,6 +75,9 @@ data class SnapperUiState(
     val isImportingWarpConfig: Boolean = false,
     val warpRegisterError: String? = null,
     val warpConfigMessage: String? = null,
+    val sniInput: String = WarpSettings.DEFAULT_SNI_ADDRESS,
+    val sniError: String? = null,
+    val sniMessage: String? = null,
 ) {
     val isTunnelActive: Boolean
         get() = tunnelStatus == TunnelStatus.Connected || tunnelStatus == TunnelStatus.Connecting
@@ -91,7 +94,7 @@ data class SnapperUiState(
                 UsqueTransport.HTTP2 -> "HTTP/2"
             }
             val cfgState = if (isWarpConfigured) "готов" else "нужен config.json"
-            return "$transport, $cfgState"
+            return "$transport · ${warpSettings.sniAddress} · $cfgState"
         }
 
     val presets: List<RulePreset>
@@ -136,6 +139,7 @@ class SnapperViewModel(
     val uiState: StateFlow<SnapperUiState> = _uiState.asStateFlow()
 
     private var appsLoaded = false
+    private var sniHydrated = false
     private var traceJob: Job? = null
 
     init {
@@ -149,7 +153,16 @@ class SnapperViewModel(
         }
         viewModelScope.launch {
             warpSettingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(warpSettings = settings) }
+                _uiState.update { state ->
+                    val shouldHydrate = !sniHydrated
+                    if (shouldHydrate) {
+                        sniHydrated = true
+                    }
+                    state.copy(
+                        warpSettings = settings,
+                        sniInput = if (shouldHydrate) settings.sniAddress else state.sniInput,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -259,6 +272,42 @@ class SnapperViewModel(
     fun selectUsqueTransport(transport: UsqueTransport) {
         viewModelScope.launch {
             warpSettingsRepository.setUsqueTransport(transport)
+        }
+    }
+
+    fun onSniInputChange(value: String) {
+        _uiState.update { it.copy(sniInput = value, sniError = null, sniMessage = null) }
+    }
+
+    fun applySniPreset(sni: String) {
+        saveNormalizedSni(sni)
+    }
+
+    fun saveSni() {
+        saveNormalizedSni(_uiState.value.sniInput)
+    }
+
+    private fun saveNormalizedSni(raw: String) {
+        when (val result = DomainNormalizer.normalizeDetailed(raw)) {
+            is NormalizationResult.Valid -> {
+                val normalized = result.domain
+                _uiState.update {
+                    it.copy(
+                        sniInput = normalized,
+                        sniError = null,
+                        sniMessage = "SNI сохранён: $normalized",
+                    )
+                }
+                viewModelScope.launch {
+                    warpSettingsRepository.setSniAddress(normalized)
+                }
+            }
+
+            is NormalizationResult.Invalid -> {
+                _uiState.update {
+                    it.copy(sniError = rejectionMessage(result.reason), sniMessage = null)
+                }
+            }
         }
     }
 

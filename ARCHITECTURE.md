@@ -16,7 +16,7 @@ Android-приложение для раздельной маршрутизац�
 ## Целевой стек и зависимости
 - UI: Jetpack Compose + Material 3 (строгий, минималистичный, функциональный интерфейс без декоративных градиентов и лишнего визуального шума).
 - Ядро маршрутизации: `sing-box 1.14.13` (`app/libs/libbox.aar`).
-- Локальный upstream-клиент: `usque` в режиме SOCKS5 на `127.0.0.1:1080` (переключатель транспорта `HTTP/3 ↔ HTTP/2`, конфиг в приватном `filesDir/usque/config.json` с правами `0600`).
+- Локальный upstream-клиент: `usque` в режиме SOCKS5 на `127.0.0.1:1080` (переключатель транспорта `HTTP/3 ↔ HTTP/2`, настраиваемый SNI по умолчанию `yandex.ru`, конфиг в приватном `filesDir/usque/config.json` с правами `0600`).
 - Хранилище: DataStore Preferences + `kotlinx.serialization` (`selectedPackages`, `customDomains`, пресеты, транспорт `usque`).
 - Тесты: JUnit 4/5 на обычной JVM (без Robolectric там, где можно обойтись чистым Kotlin/JDK).
 

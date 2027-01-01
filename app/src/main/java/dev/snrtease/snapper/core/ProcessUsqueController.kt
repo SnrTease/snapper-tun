@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.system.Os
 import android.util.Log
+import dev.snrtease.snapper.config.DomainNormalizer
 import dev.snrtease.snapper.data.UsqueTransport
+import dev.snrtease.snapper.data.WarpSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,8 +49,8 @@ class ProcessUsqueController(
         stopTimeoutMs = 3_000L,
         restartBackoffMs = 1_500L,
         maxRestartAttempts = 3,
-        // `endpoint_pub_key` pinning stays enforced in usque; `cloudflare.com` avoids
-        // ISP timeouts triggered by the default `consumer-masque.cloudflareclient.com` SNI.
+        // `endpoint_pub_key` pinning stays enforced in usque; configurable SNI (default `yandex.ru`)
+        // avoids ISP filtering on `consumer-masque.cloudflareclient.com` and `cloudflare.com`.
         sniAddress = DEFAULT_SNI_ADDRESS,
     ),
 ) : UsqueController {
@@ -69,10 +71,19 @@ class ProcessUsqueController(
     }
 
     @Volatile
+    private var selectedSni: String = config.sniAddress
+        ?.let { DomainNormalizer.normalize(it) }
+        ?: DEFAULT_SNI_ADDRESS
+
+    @Volatile
     private var activeProcess: Process? = null
 
     override fun configureTransport(transport: UsqueTransport) {
         selectedTransport = transport
+    }
+
+    override fun configureSni(sniAddress: String) {
+        selectedSni = DomainNormalizer.normalize(sniAddress) ?: DEFAULT_SNI_ADDRESS
     }
     private var outputDrainJob: Job? = null
     private var watcherJob: Job? = null
@@ -210,17 +221,20 @@ class ProcessUsqueController(
         stopInternal()
 
         val transport = selectedTransport
+        val effectiveSni = DomainNormalizer.normalize(selectedSni) ?: DEFAULT_SNI_ADDRESS
         val effectiveConfig = when (transport) {
             UsqueTransport.HTTP3 -> config.copy(
                 useHttp2 = false,
                 noTunnelIpv6 = false,
                 dnsServers = emptyList(),
+                sniAddress = effectiveSni,
             )
 
             UsqueTransport.HTTP2 -> config.copy(
                 useHttp2 = true,
                 noTunnelIpv6 = true,
                 dnsServers = listOf(HTTP2_DEFAULT_DNS),
+                sniAddress = effectiveSni,
             )
         }
 
@@ -248,7 +262,7 @@ class ProcessUsqueController(
         }
         Log.i(
             TAG,
-            "Starting usque SOCKS5 on ${effectiveConfig.host}:${effectiveConfig.port} (transport=$transport, attempt=${restartAttempt + 1})",
+            "Starting usque SOCKS5 on ${effectiveConfig.host}:${effectiveConfig.port} (transport=$transport, sni=$effectiveSni, attempt=${restartAttempt + 1})",
         )
 
         val process = try {
@@ -477,7 +491,7 @@ class ProcessUsqueController(
         const val CONFIG_FILE_NAME = "config.json"
         const val OWNER_DIR_MODE = 448 // 0700
         const val OWNER_READ_WRITE_MODE = 384 // 0600
-        const val DEFAULT_SNI_ADDRESS = "cloudflare.com"
+        const val DEFAULT_SNI_ADDRESS = WarpSettings.DEFAULT_SNI_ADDRESS
         const val HTTP2_DEFAULT_DNS = "1.1.1.1"
 
         const val REGISTER_TIMEOUT_MS = 25_000L

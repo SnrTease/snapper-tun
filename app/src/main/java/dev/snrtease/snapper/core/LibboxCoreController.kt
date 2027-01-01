@@ -86,6 +86,9 @@ class LibboxCoreController(
     @Volatile
     private var activeUsqueTransport: UsqueTransport? = null
 
+    @Volatile
+    private var activeUsqueSni: String? = null
+
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val localDnsTransport = AndroidLocalDNSTransport { underlyingNetwork }
 
@@ -242,8 +245,10 @@ class LibboxCoreController(
             val configJson = ConfigBuilder.build(rules)
 
             usqueController.configureTransport(warpSettings.usqueTransport)
+            usqueController.configureSni(warpSettings.sniAddress)
             usqueController.start()
             activeUsqueTransport = warpSettings.usqueTransport
+            activeUsqueSni = warpSettings.sniAddress
 
             LibboxRuntime.ensureSetup(appContext)
             val server = commandServer ?: Libbox.newCommandServer(serverHandler, platformInterface).also {
@@ -280,12 +285,16 @@ class LibboxCoreController(
             val configJson = ConfigBuilder.build(rules)
 
             val previousTransport = activeUsqueTransport
+            val previousSni = activeUsqueSni
             usqueController.configureTransport(warpSettings.usqueTransport)
+            usqueController.configureSni(warpSettings.sniAddress)
             when {
                 !usqueController.isRunning.value -> usqueController.start()
-                previousTransport != warpSettings.usqueTransport -> usqueController.restart()
+                previousTransport != warpSettings.usqueTransport ||
+                    previousSni != warpSettings.sniAddress -> usqueController.restart()
             }
             activeUsqueTransport = warpSettings.usqueTransport
+            activeUsqueSni = warpSettings.sniAddress
 
             server.startOrReloadService(configJson, OverrideOptions())
             _status.value = TunnelStatus.Connected
@@ -316,6 +325,7 @@ class LibboxCoreController(
                 .onFailure { Log.w(TAG, "usqueController.stop failed: ${it.message}") }
         }
         activeUsqueTransport = null
+        activeUsqueSni = null
         underlyingNetwork = null
         myTunName = null
     }

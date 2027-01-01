@@ -46,6 +46,8 @@ interface UsqueController {
 
     fun configureTransport(transport: UsqueTransport) = Unit
 
+    fun configureSni(sniAddress: String) = Unit
+
     suspend fun start()
 
     suspend fun stop()

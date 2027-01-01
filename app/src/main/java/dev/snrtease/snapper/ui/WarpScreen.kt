@@ -9,15 +9,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -28,10 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.TunnelStatus
 import dev.snrtease.snapper.data.UsqueTransport
+import dev.snrtease.snapper.data.WarpSettings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,6 +46,9 @@ fun WarpScreen(
     state: SnapperUiState,
     onBack: () -> Unit,
     onSelectUsqueTransport: (UsqueTransport) -> Unit,
+    onSniInputChange: (String) -> Unit,
+    onApplySniPreset: (String) -> Unit,
+    onSaveSni: () -> Unit,
     onRegisterWarp: () -> Unit,
     onImportWarpConfig: () -> Unit,
     onReloadConfig: () -> Unit,
@@ -46,6 +56,7 @@ fun WarpScreen(
     val colors = MaterialTheme.colorScheme
     val border = BorderStroke(1.dp, colors.outlineVariant)
     val selectedTransport = state.warpSettings.usqueTransport
+    val activeSni = state.warpSettings.sniAddress
 
     Scaffold(
         containerColor = colors.background,
@@ -138,17 +149,88 @@ fun WarpScreen(
                         fontWeight = FontWeight.Medium,
                     )
                     TransportOptionRow(
-                        label = "HTTP/3 (QUIC)",
-                        subtitle = "Стандартный режим с -s cloudflare.com",
+                        label = "HTTP/3 (QUIC, рекомендуется)",
+                        subtitle = "Флаг -s $activeSni",
                         selected = selectedTransport == UsqueTransport.HTTP3,
                         onClick = { onSelectUsqueTransport(UsqueTransport.HTTP3) },
                     )
                     TransportOptionRow(
                         label = "HTTP/2 (TCP)",
-                        subtitle = "Флаги --http2 -S -d 1.1.1.1 -s cloudflare.com",
+                        subtitle = "Флаги --http2 -S -d 1.1.1.1 -s $activeSni",
                         selected = selectedTransport == UsqueTransport.HTTP2,
                         onClick = { onSelectUsqueTransport(UsqueTransport.HTTP2) },
                     )
+                }
+            }
+
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = border,
+                colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "SNI для usque",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Проверка ключа endpoint_pub_key остаётся включённой",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (preset in WarpSettings.SNI_PRESETS) {
+                            FilterChip(
+                                selected = activeSni == preset,
+                                onClick = { onApplySniPreset(preset) },
+                                label = { Text(preset) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = state.sniInput,
+                            onValueChange = onSniInputChange,
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Домен SNI") },
+                            singleLine = true,
+                            isError = state.sniError != null,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { onSaveSni() }),
+                        )
+                        Button(onClick = onSaveSni) {
+                            Text("Сохранить", maxLines = 1, softWrap = false)
+                        }
+                    }
+                    if (state.sniError != null) {
+                        Text(
+                            text = state.sniError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                        )
+                    } else if (state.sniMessage != null) {
+                        Text(
+                            text = state.sniMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.primary,
+                        )
+                    }
                 }
             }
 
