@@ -200,19 +200,6 @@ fun SmartDnsScreen(
                 )
             }
 
-            SmartDnsCatalogSection(
-                state = state,
-                border = border,
-                onCatalogUrlChange = onCatalogUrlChange,
-                onResetCatalogUrl = onResetCatalogUrl,
-                onRefreshCatalog = onRefreshCatalog,
-                onCheckCatalogEntry = onCheckCatalogEntry,
-                onAddCatalogEntry = onAddCatalogEntry,
-                onUpdateProfileFromCatalog = onUpdateProfileFromCatalog,
-            )
-
-            HorizontalDivider(color = colors.outlineVariant)
-
             Text(
                 text = "Ваши профили",
                 style = MaterialTheme.typography.titleSmall,
@@ -235,7 +222,7 @@ fun SmartDnsScreen(
                             fontWeight = FontWeight.Medium,
                         )
                         Text(
-                            text = "Для обхода геоблока (например, Brawl Stars) добавьте свой DoT или DoH-сервер и нужные домены вручную или через «Поймать домены».",
+                            text = "Для обхода геоблока (например, Brawl Stars) добавьте свой DoT или DoH-сервер и нужные домены вручную или выберите профиль из каталога ниже.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -255,6 +242,19 @@ fun SmartDnsScreen(
                     )
                 }
             }
+
+            HorizontalDivider(color = colors.outlineVariant)
+
+            SmartDnsCatalogSection(
+                state = state,
+                border = border,
+                onCatalogUrlChange = onCatalogUrlChange,
+                onResetCatalogUrl = onResetCatalogUrl,
+                onRefreshCatalog = onRefreshCatalog,
+                onCheckCatalogEntry = onCheckCatalogEntry,
+                onAddCatalogEntry = onAddCatalogEntry,
+                onUpdateProfileFromCatalog = onUpdateProfileFromCatalog,
+            )
         }
     }
 }
@@ -583,11 +583,19 @@ private fun SmartDnsFormCard(
             }
 
             if (sortedDomains.isNotEmpty()) {
+                var showAllDomains by remember(form.editingId) { mutableStateOf(false) }
+                val shouldCollapse = sortedDomains.size > FORM_COLLAPSED_DOMAINS_LIMIT && !showAllDomains
+                val visibleDomains = if (shouldCollapse) {
+                    sortedDomains.take(FORM_COLLAPSED_DOMAINS_PREVIEW)
+                } else {
+                    sortedDomains
+                }
+
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    for (domain in sortedDomains) {
+                    for (domain in visibleDomains) {
                         Row(
                             modifier = Modifier
                                 .background(colors.surfaceVariant)
@@ -612,6 +620,23 @@ private fun SmartDnsFormCard(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (sortedDomains.size > FORM_COLLAPSED_DOMAINS_LIMIT) {
+                    TextButton(
+                        onClick = { showAllDomains = !showAllDomains },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (showAllDomains) {
+                                "Свернуть домены"
+                            } else {
+                                "Показать все домены (${sortedDomains.size})"
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }
@@ -666,6 +691,21 @@ private fun SmartDnsCatalogSection(
     val cache = state.smartDnsCatalogCache
     val catalog = cache.catalog
     val existingIds = state.smartDnsProfiles.map { it.id }.toSet()
+    var isExpanded by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val normalizedQuery = searchQuery.trim().lowercase(Locale.ROOT)
+    val filteredEntries = remember(catalog.entries, normalizedQuery) {
+        if (normalizedQuery.isEmpty()) {
+            catalog.entries
+        } else {
+            catalog.entries.filter { entry ->
+                entry.name.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    entry.server.lowercase(Locale.ROOT).contains(normalizedQuery) ||
+                    entry.domains.any { it.contains(normalizedQuery) } ||
+                    entry.apps.any { it.lowercase(Locale.ROOT).contains(normalizedQuery) }
+            }
+        }
+    }
 
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -676,32 +716,47 @@ private fun SmartDnsCatalogSection(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Каталог Smart DNS",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = "Записи каталога — сторонние серверы, не принадлежат Snapper и видят домены запросов. Добавляются всегда выключенными.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-
-            OutlinedTextField(
-                value = state.catalogUrlInput,
-                onValueChange = onCatalogUrlChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("HTTPS URL каталога") },
-                singleLine = true,
-                isError = state.catalogUrlError != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            if (state.catalogUrlError != null) {
-                Text(
-                    text = state.catalogUrlError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.error,
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isExpanded = !isExpanded },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (catalog.entries.isEmpty()) {
+                            "Каталог Smart DNS"
+                        } else {
+                            "Каталог Smart DNS (${catalog.entries.size})"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    val summaryParts = buildList {
+                        if (catalog.updatedAt.isNotBlank()) add(catalog.updatedAt)
+                        if (cache.lastFetchedAtEpochMs > 0L) {
+                            add("кэш: ${formatCatalogDate(cache.lastFetchedAtEpochMs)}")
+                        }
+                    }
+                    if (summaryParts.isNotEmpty()) {
+                        Text(
+                            text = summaryParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { isExpanded = !isExpanded },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = if (isExpanded) "Скрыть" else "Показать",
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
 
             Row(
@@ -715,7 +770,7 @@ private fun SmartDnsCatalogSection(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        text = if (state.isRefreshingCatalog) "Загрузка…" else "Обновить",
+                        text = if (state.isRefreshingCatalog) "Загрузка…" else "Обновить каталог",
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -728,20 +783,6 @@ private fun SmartDnsCatalogSection(
                         Text("Сбросить", maxLines = 1, softWrap = false)
                     }
                 }
-            }
-
-            val metaParts = buildList {
-                if (catalog.updatedAt.isNotBlank()) add("updatedAt: ${catalog.updatedAt}")
-                if (cache.lastFetchedAtEpochMs > 0L) {
-                    add("кэш: ${formatCatalogDate(cache.lastFetchedAtEpochMs)}")
-                }
-            }
-            if (metaParts.isNotEmpty()) {
-                Text(
-                    text = metaParts.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
             }
 
             if (state.catalogStatusMessage != null) {
@@ -759,23 +800,77 @@ private fun SmartDnsCatalogSection(
                 )
             }
 
-            if (catalog.entries.isEmpty()) {
+            if (isExpanded) {
                 Text(
-                    text = "Каталог пока пуст — добавьте свой DoT/DoH профиль вручную или укажите свой HTTPS-каталог.",
+                    text = "Записи каталога — сторонние серверы, не принадлежат Snapper и видят домены запросов. Добавляются всегда выключенными.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
-            } else {
-                for (entry in catalog.entries) {
-                    HorizontalDivider(color = colors.outlineVariant)
-                    SmartDnsCatalogEntryItem(
-                        entry = entry,
-                        alreadyAdded = entry.id in existingIds,
-                        checkState = state.catalogCheckStates[entry.id] ?: SmartDnsCheckUiState.Idle,
-                        onCheck = { onCheckCatalogEntry(entry) },
-                        onAdd = { onAddCatalogEntry(entry) },
-                        onUpdateExisting = { onUpdateProfileFromCatalog(entry) },
+
+                OutlinedTextField(
+                    value = state.catalogUrlInput,
+                    onValueChange = onCatalogUrlChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("HTTPS URL каталога") },
+                    singleLine = true,
+                    isError = state.catalogUrlError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+                if (state.catalogUrlError != null) {
+                    Text(
+                        text = state.catalogUrlError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
                     )
+                }
+
+                if (catalog.entries.isEmpty()) {
+                    Text(
+                        text = "Каталог пока пуст — нажмите «Обновить каталог» или добавьте профиль вручную.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                } else {
+                    if (catalog.entries.size > 4) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Поиск по названию или домену") },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_close),
+                                            contentDescription = "Очистить поиск",
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                    }
+
+                    if (filteredEntries.isEmpty()) {
+                        Text(
+                            text = "Ничего не найдено по запросу «${searchQuery.trim()}»",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    } else {
+                        for (entry in filteredEntries) {
+                            HorizontalDivider(color = colors.outlineVariant)
+                            SmartDnsCatalogEntryItem(
+                                entry = entry,
+                                alreadyAdded = entry.id in existingIds,
+                                checkState = state.catalogCheckStates[entry.id] ?: SmartDnsCheckUiState.Idle,
+                                onCheck = { onCheckCatalogEntry(entry) },
+                                onAdd = { onAddCatalogEntry(entry) },
+                                onUpdateExisting = { onUpdateProfileFromCatalog(entry) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1083,3 +1178,6 @@ private fun ExistingDomainsPickerDialog(
         },
     )
 }
+
+private const val FORM_COLLAPSED_DOMAINS_LIMIT = 10
+private const val FORM_COLLAPSED_DOMAINS_PREVIEW = 8
