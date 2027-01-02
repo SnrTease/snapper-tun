@@ -82,17 +82,30 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun selectsSingleApkOrReturnsNullForAmbiguousNonArm64Apks() {
+    fun selectsAbiSpecificApkOrFallsBackToUniversal() {
         val single = listOf(
             ReleaseAsset("snapper-universal.apk", "https://example.com/u.apk", 10L, null),
         )
-        assertEquals("snapper-universal.apk", AppUpdater.selectApkAsset(single)?.name)
+        assertEquals("snapper-universal.apk", AppUpdater.selectApkAsset(single, listOf("arm64-v8a"))?.name)
+
+        val multi = listOf(
+            ReleaseAsset("snapper-0.2.0-arm64-v8a.apk", "https://example.com/arm64.apk", 10L, null),
+            ReleaseAsset("snapper-0.2.0-universal.apk", "https://example.com/univ.apk", 20L, null),
+        )
+        assertEquals(
+            "snapper-0.2.0-arm64-v8a.apk",
+            AppUpdater.selectApkAsset(multi, listOf("arm64-v8a", "armeabi-v7a"))?.name,
+        )
+        assertEquals(
+            "snapper-0.2.0-universal.apk",
+            AppUpdater.selectApkAsset(multi, listOf("armeabi-v7a"))?.name,
+        )
 
         val ambiguous = listOf(
             ReleaseAsset("snapper-armeabi-v7a.apk", "https://example.com/v7.apk", 10L, null),
             ReleaseAsset("snapper-x86_64.apk", "https://example.com/x86.apk", 10L, null),
         )
-        assertNull(AppUpdater.selectApkAsset(ambiguous))
+        assertNull(AppUpdater.selectApkAsset(ambiguous, listOf("arm64-v8a")))
     }
 
     @Test

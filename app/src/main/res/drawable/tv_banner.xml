@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep flat dark canvas matching Snapper theme -->
+    <path
+        android:fillColor="#FF121B22"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle outer border -->
+    <path
+        android:pathData="M1,1h318v178h-318z"
+        android:strokeWidth="2"
+        android:strokeColor="#FF253240" />
+    <!-- Centered capsule mark (angled -45 deg) -->
+    <group
+        android:translateX="160"
+        android:translateY="90"
+        android:rotation="-45"
+        android:scaleX="0.34"
+        android:scaleY="0.34">
+        <path
+            android:pathData="M -70 -96 L 70 -96 A 96 96 0 0 1 70 96 L -70 96 A 96 96 0 0 1 -70 -96 Z"
+            android:strokeWidth="11"
+            android:strokeColor="#FF334758" />
+        <path
+            android:fillColor="#FF2E4354"
+            android:pathData="M -70 -80 L 22 -80 C 0 -42 -6 42 -28 80 L -70 80 A 80 80 0 0 1 -70 -80 Z" />
+        <path
+            android:fillColor="#FF5EEAD4"
+            android:pathData="M 70 -80 A 80 80 0 0 1 70 80 L -18 80 C 4 42 10 -42 32 -80 Z" />
+        <path
+            android:fillColor="#FFF8FAFC"
+            android:pathData="M 22,0 a 48,48 0 1,0 96,0 a 48,48 0 1,0 -96,0" />
+    </group>
+</vector>

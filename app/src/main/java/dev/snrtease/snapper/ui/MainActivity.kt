@@ -2,10 +2,13 @@ package dev.snrtease.snapper.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,6 +42,10 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Lock portrait on phones, while allowing landscape on Google TV / Android TV.
+        if (!isTelevisionDevice(this)) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         enableEdgeToEdge()
         setContent {
             SnapperTheme {
@@ -46,6 +53,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+internal fun isTelevisionDevice(context: Context): Boolean {
+    val uiModeManager = context.getSystemService(UiModeManager::class.java)
+    if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
+        return true
+    }
+    return context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 }
 
 @Composable

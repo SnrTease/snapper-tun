@@ -1,6 +1,7 @@
 package dev.snrtease.snapper.core
 
 import android.content.Context
+import android.os.Build
 import dev.snrtease.snapper.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -435,19 +436,38 @@ class AppUpdater(
             )
         }
 
-        fun selectApkAsset(assets: List<ReleaseAsset>): ReleaseAsset? {
+        fun selectApkAsset(
+            assets: List<ReleaseAsset>,
+            supportedAbis: List<String> = Build.SUPPORTED_ABIS?.toList().orEmpty().ifEmpty { listOf("arm64-v8a") },
+        ): ReleaseAsset? {
             val apkAssets = assets.filter { it.name.lowercase(Locale.ROOT).endsWith(".apk") }
             if (apkAssets.isEmpty()) return null
-            val arm64Matches = apkAssets.filter { asset ->
-                val lower = asset.name.lowercase(Locale.ROOT)
-                lower.contains("arm64-v8a") || lower.contains("arm64")
+            val releaseApks = apkAssets.filter { !it.name.lowercase(Locale.ROOT).contains("debug") }
+                .ifEmpty { apkAssets }
+
+            // Match device ABIs in priority order (e.g. arm64-v8a phone prefers smaller arm64 APK).
+            for (abi in supportedAbis) {
+                val abiLower = abi.lowercase(Locale.ROOT)
+                val matches = releaseApks.filter { asset ->
+                    val name = asset.name.lowercase(Locale.ROOT)
+                    when (abiLower) {
+                        "arm64-v8a" -> name.contains("arm64-v8a") || name.contains("arm64")
+                        "armeabi-v7a" -> name.contains("armeabi-v7a") || name.contains("armv7")
+                        "x86_64" -> name.contains("x86_64")
+                        "x86" -> name.contains("x86") && !name.contains("x86_64")
+                        else -> name.contains(abiLower)
+                    }
+                }
+                if (matches.isNotEmpty()) return matches.first()
             }
-            if (arm64Matches.size == 1) return arm64Matches.first()
-            if (arm64Matches.size > 1) {
-                return arm64Matches.firstOrNull { !it.name.lowercase(Locale.ROOT).contains("debug") }
-                    ?: arm64Matches.first()
+
+            // Fallback to universal APK (e.g. 32-bit Google TV box downloading arm64+armv7 universal APK).
+            val universal = releaseApks.firstOrNull {
+                it.name.lowercase(Locale.ROOT).contains("universal")
             }
-            return if (apkAssets.size == 1) apkAssets.first() else null
+            if (universal != null) return universal
+
+            return if (releaseApks.size == 1) releaseApks.first() else null
         }
 
         fun findChecksumAssetUrl(assets: List<ReleaseAsset>, apkName: String): String? {

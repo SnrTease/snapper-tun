@@ -74,7 +74,11 @@ class AndroidLocalDNSTransport(
                     }
                 },
             )
-            latch.await(DNS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            val completed = latch.await(DNS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            if (!completed) {
+                cancellationSignal.cancel()
+                ctx.errnoCode(OsConstants.ETIMEDOUT)
+            }
         } catch (error: Exception) {
             failureRef.compareAndSet(null, error)
         }
@@ -102,6 +106,6 @@ class AndroidLocalDNSTransport(
     }
 
     private companion object {
-        const val DNS_TIMEOUT_SECONDS = 10L
+        const val DNS_TIMEOUT_SECONDS = 5L
     }
 }

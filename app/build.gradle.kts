@@ -34,6 +34,9 @@ val hasReleaseSigning = releaseStoreFile != null &&
     releaseKeyAlias != null &&
     releaseKeyPassword != null
 
+val buildUniversalApk = (project.findProperty("universal") as? String)
+    ?.equals("true", ignoreCase = true) == true
+
 android {
     namespace = "dev.snrtease.snapper"
     compileSdk = 36
@@ -42,11 +45,15 @@ android {
         applicationId = "dev.snrtease.snapper"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
 
         ndk {
-            abiFilters += "arm64-v8a"
+            if (buildUniversalApk) {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            } else {
+                abiFilters += "arm64-v8a"
+            }
         }
     }
 

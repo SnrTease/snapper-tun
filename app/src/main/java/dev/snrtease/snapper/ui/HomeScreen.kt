@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -137,7 +138,10 @@ fun HomeScreen(
                     color = colors.onBackground,
                 )
                 Box(contentAlignment = Alignment.Center) {
-                    IconButton(onClick = { showInfoSheet = true }) {
+                    IconButton(
+                        onClick = { showInfoSheet = true },
+                        modifier = Modifier.tvFocusHighlight(CircleShape, colors.primary),
+                    ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_info),
                             contentDescription = "О приложении и обновления",
@@ -158,233 +162,127 @@ fun HomeScreen(
                 }
             }
 
-            // Main content area: scrollable safety net, sized to fit cleanly without scroll
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(modifier = Modifier.weight(1f).heightIn(min = 16.dp))
+            // Main content area: landscape split on Google TV / wide screens, portrait stack on phones
+            val errorStatus = state.tunnelStatus as? TunnelStatus.Error
+            val heroContent: @Composable () -> Unit = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    HeroTunnelButton(
+                        status = state.tunnelStatus,
+                        isActive = state.isTunnelActive,
+                        onClick = { onToggleVpn(!state.isTunnelActive) },
+                    )
 
-                // 2. Hero circular toggle button
-                HeroTunnelButton(
-                    status = state.tunnelStatus,
-                    isActive = state.isTunnelActive,
-                    onClick = { onToggleVpn(!state.isTunnelActive) },
-                )
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = statusLabel(state.tunnelStatus),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = when (state.tunnelStatus) {
-                        TunnelStatus.Connected -> colors.primary
-                        is TunnelStatus.Error -> colors.error
-                        else -> colors.onBackground
-                    },
-                )
-
-                val errorStatus = state.tunnelStatus as? TunnelStatus.Error
-                if (errorStatus != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = errorStatus.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.error,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenWarp)
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        text = statusLabel(state.tunnelStatus),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = when (state.tunnelStatus) {
+                            TunnelStatus.Connected -> colors.primary
+                            is TunnelStatus.Error -> colors.error
+                            else -> colors.onBackground
+                        },
+                    )
+
+                    if (errorStatus != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = errorStatus.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.error,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .tvFocusHighlight(RoundedCornerShape(8.dp), colors.primary)
+                                .clickable(onClick = onOpenWarp)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    TraceStatusPill(
+                        isTunnelActive = state.isTunnelActive,
+                        traceState = state.traceState,
+                        onPrimaryClick = {
+                            when (state.traceState) {
+                                is TraceUiState.Result, is TraceUiState.Error -> showTraceSheet = true
+                                TraceUiState.Idle -> if (state.isTunnelActive) onCheckTrace()
+                                TraceUiState.Checking -> Unit
+                            }
+                        },
+                        onRefreshClick = {
+                            if (state.isTunnelActive && state.traceState !is TraceUiState.Checking) {
+                                onCheckTrace()
+                            }
+                        },
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 3. Compact connectivity check pill
-                TraceStatusPill(
-                    isTunnelActive = state.isTunnelActive,
-                    traceState = state.traceState,
-                    onPrimaryClick = {
-                        when (state.traceState) {
-                            is TraceUiState.Result, is TraceUiState.Error -> showTraceSheet = true
-                            TraceUiState.Idle -> if (state.isTunnelActive) onCheckTrace()
-                            TraceUiState.Checking -> Unit
-                        }
-                    },
-                    onRefreshClick = {
-                        if (state.isTunnelActive && state.traceState !is TraceUiState.Checking) {
-                            onCheckTrace()
-                        }
-                    },
-                )
-
-                Spacer(modifier = Modifier.weight(1.2f).heightIn(min = 24.dp))
-
-                // 4. 2x2 tile grid
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    DashboardTile(
-                        title = "WARP",
-                        border = border,
-                        onClick = onOpenWarp,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        val transport = when (state.warpSettings.usqueTransport) {
-                            UsqueTransport.HTTP3 -> "HTTP/3"
-                            UsqueTransport.HTTP2 -> "HTTP/2"
-                        }
-                        Text(
-                            text = "$transport · ${state.warpSettings.sniAddress}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = FontFamily.Monospace,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (state.isWarpConfigured) "готов" else "нужен config.json",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.isWarpConfigured) colors.primary else colors.error,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-
-                    val totalSmartDns = state.smartDnsProfiles.size
-                    val activeSmartDns = state.smartDnsProfiles.count { it.enabled && it.domains.isNotEmpty() }
-                    DashboardTile(
-                        title = "Smart DNS",
-                        border = border,
-                        onClick = onOpenSmartDns,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        Text(
-                            text = when {
-                                totalSmartDns == 0 -> "Не настроен"
-                                activeSmartDns == 0 -> "Нет активных"
-                                else -> "Активных: $activeSmartDns из $totalSmartDns"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (activeSmartDns > 0) colors.primary else colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (totalSmartDns == 0) "DoT / DoH" else "Профилей: $totalSmartDns",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    DashboardTile(
-                        title = "Приложения",
-                        border = border,
-                        onClick = onOpenApps,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        Text(
-                            text = state.rules.selectedPackages.size.toString(),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                    }
-
-                    DashboardTile(
-                        title = "Домены",
-                        border = border,
-                        onClick = onOpenDomains,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        Text(
-                            text = state.rules.customDomains.size.toString(),
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 5. Single compact row: Поймать домены
-                OutlinedCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenCapture),
+            val dashboardGridContent: @Composable () -> Unit = {
+                HomeDashboardGrid(
+                    state = state,
                     border = border,
-                    colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
-                ) {
+                    onOpenWarp = onOpenWarp,
+                    onOpenSmartDns = onOpenSmartDns,
+                    onOpenApps = onOpenApps,
+                    onOpenDomains = onOpenDomains,
+                    onOpenCapture = onOpenCapture,
+                )
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                val isWideLandscape = maxWidth > maxHeight && maxWidth >= 600.dp
+                if (isWideLandscape) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 32.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(32.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Поймать домены",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
+                            modifier = Modifier.weight(0.44f),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (state.capturedDomains.isNotEmpty()) {
-                                Text(
-                                    text = state.capturedDomains.size.toString(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.primary,
-                                )
+                            heroContent()
+                        }
+                        Box(
+                            modifier = Modifier.weight(0.56f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(modifier = Modifier.widthIn(max = 560.dp)) {
+                                dashboardGridContent()
                             }
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_chevron_right),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = colors.onSurfaceVariant,
-                            )
                         }
                     }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(modifier = Modifier.weight(1f).heightIn(min = 16.dp))
+                        heroContent()
+                        Spacer(modifier = Modifier.weight(1.2f).heightIn(min = 24.dp))
+                        dashboardGridContent()
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
             }
 
             // 6. Reserved sticky bottom slot for "Применить изменения" (no layout jumps or overlap)
@@ -404,7 +302,8 @@ fun HomeScreen(
                         onClick = onReloadConfig,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp),
+                            .height(48.dp)
+                            .tvFocusHighlight(CircleShape, colors.onPrimary),
                     ) {
                         Text(
                             text = "Применить изменения",
@@ -514,6 +413,7 @@ private fun HeroTunnelButton(
             .clip(CircleShape)
             .background(containerColor)
             .border(width = borderWidth, color = ringColor, shape = CircleShape)
+            .tvFocusHighlight(CircleShape, colors.primary)
             .semantics {
                 role = Role.Switch
                 stateDescription = stateDesc
@@ -594,6 +494,7 @@ private fun TraceStatusPill(
                 .height(38.dp)
                 .widthIn(max = 260.dp)
                 .clip(CircleShape)
+                .tvFocusHighlight(CircleShape, colors.primary)
                 .clickable(
                     enabled = isTunnelActive && traceState !is TraceUiState.Checking,
                     onClick = onPrimaryClick,
@@ -644,6 +545,7 @@ private fun TraceStatusPill(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
+                    .tvFocusHighlight(CircleShape, colors.primary)
                     .clickable(enabled = isTunnelActive, onClick = onRefreshClick),
                 shape = CircleShape,
                 color = colors.surface,
@@ -663,6 +565,174 @@ private fun TraceStatusPill(
 }
 
 @Composable
+private fun HomeDashboardGrid(
+    state: SnapperUiState,
+    border: BorderStroke,
+    onOpenWarp: () -> Unit,
+    onOpenSmartDns: () -> Unit,
+    onOpenApps: () -> Unit,
+    onOpenDomains: () -> Unit,
+    onOpenCapture: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DashboardTile(
+                title = "WARP",
+                border = border,
+                onClick = onOpenWarp,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                val transport = when (state.warpSettings.usqueTransport) {
+                    UsqueTransport.HTTP3 -> "HTTP/3"
+                    UsqueTransport.HTTP2 -> "HTTP/2"
+                }
+                Text(
+                    text = "$transport · ${state.warpSettings.sniAddress}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (state.isWarpConfigured) "готов" else "нужен config.json",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.isWarpConfigured) colors.primary else colors.error,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+
+            val totalSmartDns = state.smartDnsProfiles.size
+            val activeSmartDns = state.smartDnsProfiles.count { it.enabled && it.domains.isNotEmpty() }
+            DashboardTile(
+                title = "Smart DNS",
+                border = border,
+                onClick = onOpenSmartDns,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Text(
+                    text = when {
+                        totalSmartDns == 0 -> "Не настроен"
+                        activeSmartDns == 0 -> "Нет активных"
+                        else -> "Активных: $activeSmartDns из $totalSmartDns"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (activeSmartDns > 0) colors.primary else colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (totalSmartDns == 0) "DoT / DoH" else "Профилей: $totalSmartDns",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DashboardTile(
+                title = "Приложения",
+                border = border,
+                onClick = onOpenApps,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Text(
+                    text = state.rules.selectedPackages.size.toString(),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+            }
+
+            DashboardTile(
+                title = "Домены",
+                border = border,
+                onClick = onOpenDomains,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Text(
+                    text = state.rules.customDomains.size.toString(),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusHighlight(CardDefaults.outlinedShape, colors.primary)
+                .clickable(onClick = onOpenCapture),
+            border = border,
+            colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Поймать домены",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.capturedDomains.isNotEmpty()) {
+                        Text(
+                            text = state.capturedDomains.size.toString(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.primary,
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DashboardTile(
     title: String,
     border: BorderStroke,
@@ -674,6 +744,7 @@ private fun DashboardTile(
     OutlinedCard(
         modifier = modifier
             .heightIn(min = 96.dp)
+            .tvFocusHighlight(CardDefaults.outlinedShape, colors.primary)
             .clickable(onClick = onClick),
         border = border,
         colors = CardDefaults.outlinedCardColors(containerColor = colors.surface),

@@ -20,6 +20,7 @@ import dev.snrtease.snapper.R
 import dev.snrtease.snapper.core.CoreController
 import dev.snrtease.snapper.core.LibboxCoreController
 import dev.snrtease.snapper.core.LibboxPlatformHost
+import dev.snrtease.snapper.core.NetworkPolicyHelpers
 import dev.snrtease.snapper.core.ProcessUsqueController
 import dev.snrtease.snapper.core.TunnelStatus
 import dev.snrtease.snapper.data.RuleRepository
@@ -159,11 +160,11 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
      */
     override fun protectSocket(fd: Int): Boolean = protect(fd)
 
-    override fun openTun(options: TunOptions): Int {
+    override fun openTun(options: TunOptions, isCellular: Boolean, linkMtu: Int): Int {
         if (prepare(this) != null) {
             throw IllegalStateException("VPN consent has not been granted")
         }
-        val builder = configureVpnBuilder(Builder(), options)
+        val builder = configureVpnBuilder(Builder(), options, isCellular, linkMtu)
         val established = builder.establish()
             ?: throw IllegalStateException("VpnService.Builder.establish() returned null")
         synchronized(tunLock) {
@@ -194,10 +195,21 @@ class SplitTunnelVpnService : VpnService(), LibboxPlatformHost {
      *
      * Uses [Builder.addDisallowedApplication] only — never mixes allowed/disallowed lists.
      */
-    private fun configureVpnBuilder(builder: Builder, options: TunOptions): Builder {
+    private fun configureVpnBuilder(
+        builder: Builder,
+        options: TunOptions,
+        isCellular: Boolean,
+        linkMtu: Int,
+    ): Builder {
+        val effectiveMtu = NetworkPolicyHelpers.computeEffectiveTunMtu(
+            configMtu = options.mtu,
+            isCellular = isCellular,
+            linkMtu = linkMtu,
+        )
+        Log.i(TAG, "Opening TUN with effectiveMtu=$effectiveMtu (configMtu=${options.mtu}, linkMtu=$linkMtu, cellular=$isCellular)")
         builder
             .setSession(getString(R.string.app_name))
-            .setMtu(options.mtu)
+            .setMtu(effectiveMtu)
             .setMetered(false)
 
         addAddresses(builder, options.inet4Address)

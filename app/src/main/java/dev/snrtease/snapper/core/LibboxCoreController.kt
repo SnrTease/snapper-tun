@@ -49,7 +49,7 @@ import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
  * Ensures `tun0` is created strictly through a single contour (`PlatformInterface.openTun`).
  */
 interface LibboxPlatformHost {
-    fun openTun(options: TunOptions): Int
+    fun openTun(options: TunOptions, isCellular: Boolean, linkMtu: Int): Int
     fun protectSocket(fd: Int): Boolean
     fun closeTunDescriptor()
     fun requestStopFromCore()
@@ -204,7 +204,19 @@ class LibboxCoreController(
             cols: Int,
         ): ShellSession = throw UnsupportedOperationException("openShellSession is not supported")
 
-        override fun openTun(options: TunOptions): Int = host.openTun(options)
+        override fun openTun(options: TunOptions): Int {
+            val cm = connectivityManager
+            val active = cm?.let { findUnderlyingNetwork(it) } ?: underlyingNetwork
+            if (active != null) {
+                underlyingNetwork = active
+            }
+            val caps = if (cm != null && active != null) cm.getNetworkCapabilities(active) else null
+            val linkMtu = if (cm != null && active != null) cm.getLinkProperties(active)?.mtu ?: 0 else 0
+            val isCellular = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI).not() &&
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET).not()
+            return host.openTun(options, isCellular = isCellular, linkMtu = linkMtu)
+        }
 
         override fun readSystemSSHHostKey(): String =
             throw UnsupportedOperationException("readSystemSSHHostKey is not supported")
@@ -351,20 +363,22 @@ class LibboxCoreController(
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                underlyingNetwork = network
-                notifyListener(cm, network, listener)
+                refreshBestUnderlyingNetwork(cm, listener)
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                if (network == underlyingNetwork || underlyingNetwork == null) {
-                    underlyingNetwork = network
-                    notifyListener(cm, network, listener, capabilities)
+                refreshBestUnderlyingNetwork(cm, listener)
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) {
+                if (network == underlyingNetwork) {
+                    notifyListener(cm, network, listener)
                 }
             }
 
             override fun onLost(network: Network) {
                 if (network == underlyingNetwork) {
-                    val replacement = findUnderlyingNetwork(cm)
+                    val replacement = findUnderlyingNetwork(cm, excludedNetwork = network)
                     underlyingNetwork = replacement
                     if (replacement != null) {
                         notifyListener(cm, replacement, listener)
@@ -379,6 +393,18 @@ class LibboxCoreController(
         cm.registerNetworkCallback(request, callback)
     }
 
+    private fun refreshBestUnderlyingNetwork(
+        cm: ConnectivityManager,
+        listener: InterfaceUpdateListener,
+    ) {
+        val best = findUnderlyingNetwork(cm) ?: return
+        val changed = best != underlyingNetwork
+        underlyingNetwork = best
+        if (changed) {
+            notifyListener(cm, best, listener)
+        }
+    }
+
     private fun unregisterNetworkCallback() {
         val callback = networkCallback ?: return
         networkCallback = null
@@ -386,14 +412,35 @@ class LibboxCoreController(
         runCatching { cm.unregisterNetworkCallback(callback) }
     }
 
-    private fun findUnderlyingNetwork(cm: ConnectivityManager): Network? {
+    private fun findUnderlyingNetwork(
+        cm: ConnectivityManager,
+        excludedNetwork: Network? = null,
+    ): Network? {
+        val activeNetwork = cm.activeNetwork
         @Suppress("DEPRECATION")
-        return cm.allNetworks.firstOrNull { network ->
-            val caps = cm.getNetworkCapabilities(network) ?: return@firstOrNull false
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
-                cm.getLinkProperties(network)?.interfaceName != null
+        val candidates = cm.allNetworks.mapNotNull { network ->
+            if (network == excludedNetwork) return@mapNotNull null
+            val caps = cm.getNetworkCapabilities(network) ?: return@mapNotNull null
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            ) {
+                return@mapNotNull null
+            }
+            val linkProps = cm.getLinkProperties(network) ?: return@mapNotNull null
+            val name = linkProps.interfaceName ?: return@mapNotNull null
+            if (name == myTunName) return@mapNotNull null
+            NetworkPolicyHelpers.NetworkCandidate(
+                token = network,
+                interfaceName = name,
+                isActiveNetwork = network == activeNetwork,
+                isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                isWifiOrEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+                isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                linkMtu = linkProps.mtu,
+            )
         }
+        return NetworkPolicyHelpers.selectBestNetwork(candidates)?.token
     }
 
     private fun notifyListener(
