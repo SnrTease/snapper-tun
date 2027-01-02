@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2027-01-01",
+  "updatedAt": "2027-01-02",
   "entries": [
     {
       "id": "rfl-bezmezhau-supercell",
@@ -26,7 +26,7 @@
         "supercell.com"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (Supercell / Brawl Stars). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-geohide-supercell",
@@ -50,7 +50,7 @@
         "store.supercell.com"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (Supercell / Brawl Stars). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-bezmezhau-ai",
@@ -108,7 +108,7 @@
         "x.ai"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (AI-сервисы). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-geohide-ai",
@@ -167,7 +167,7 @@
         "x.ai"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (AI-сервисы). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-wl-dns-ai",
@@ -220,7 +220,7 @@
         "x.ai"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (AI-сервисы). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-bezmezhau-all",
@@ -631,7 +631,7 @@
         "trae.ai"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (no-crutch, первые 400 из 450 доменов). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-comss-all",
@@ -647,7 +647,7 @@
         "xsts.auth.xboxlive.com"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (no-crutch). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-geohide-all",
@@ -1050,11 +1050,11 @@
         "zapier.com"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (no-crutch). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-wl-dns-all",
-      "name": "WL DNS (163 домена)",
+      "name": "WL DNS (161 домен)",
       "protocol": "DOH",
       "server": "https://dns.wlrus.cfd/dns-query",
       "apps": [],
@@ -1170,12 +1170,10 @@
         "login5.spotify.com",
         "metrics.spotify.com",
         "mrkt.spotifycdn.com",
-        "nflxext.com",
-        "nflximg.com",
-        "nflximg.net",
-        "nflxsearch.net",
-        "nflxso.net",
-        "nflxvideo.net",
+        "myjetbrains.com",
+        "netflix.ca",
+        "netflix.com",
+        "netflix.net",
         "notebook.google.com",
         "notebooklm.google.com",
         "nvidia.com",
@@ -1224,7 +1222,7 @@
         "youtrack.jetbrains.com"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (no-crutch). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     },
     {
       "id": "rfl-xbox-dns-all",
@@ -1237,7 +1235,7 @@
         "xsts.auth.xboxlive.com"
       ],
       "note": "Источник: Noktomezo/RussiaFancyLists (no-crutch). Сторонний DNS-сервер.",
-      "verifiedAt": "2027-01-01"
+      "verifiedAt": "2027-01-02"
     }
   ]
 }
